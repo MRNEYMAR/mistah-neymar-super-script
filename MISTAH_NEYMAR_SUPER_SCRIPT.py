@@ -5097,19 +5097,162 @@ def nginx_domain_issue_tls(domain=None, upstream_port=None, ws_path=None, config
     print(f"{GREEN}HTTPS is active for {domain}; Certbot will manage renewal.{RESET}")
 
 
+def nginx_link_protocol_inbound():
+    """Create an Nginx site for an existing loopback-only VLESS/VMess/Trojan WS inbound."""
+    header("LINK PROTOCOL WEBSOCKET INBOUND TO DOMAIN")
+    if not need_root():
+        return
+    if not shutil.which("nginx"):
+        fail("Nginx is not installed. Install Nginx first, then retry.")
+        pause()
+        return
+    domains = load_domain_config()
+    if not domains.get("domains"):
+        fail("Register a domain in Multi-Domain Management first.")
+        pause()
+        return
+    core = detect_core()
+    if not core or not core.get("bin"):
+        fail("Xray/V2Ray core is not installed.")
+        pause()
+        return
+    cfg, err = load_core_config(core)
+    if cfg is None:
+        fail(err)
+        pause()
+        return
+    candidates = []
+    for proto in ("vless", "vmess", "trojan"):
+        for ib in core_inbounds(cfg, proto):
+            det = inbound_details(ib)
+            if det["network"] == "ws" and det["security"] == "none":
+                candidates.append(det)
+    if not candidates:
+        fail("No plain-WebSocket VLESS/VMess/Trojan inbound found. Create one with WS transport and Security=None first.")
+        pause()
+        return
+    print("Available plain-WebSocket inbounds:")
+    for i, det in enumerate(candidates, 1):
+        print(f" {i}. {det['proto'].upper()} | {det['tag']} | listen {det['listen']}:{det['port']} | path {det['ws_path']}")
+    raw = input("Select inbound number: ").strip()
+    if not raw.isdigit() or not 1 <= int(raw) <= len(candidates):
+        fail("Invalid inbound selection.")
+        pause()
+        return
+    det = candidates[int(raw) - 1]
+    listen_ip = det["listen"]
+    try:
+        loopback = ipaddress.ip_address(listen_ip).is_loopback
+    except ValueError:
+        loopback = listen_ip.lower() == "localhost"
+    if not loopback:
+        fail(
+            f"Inbound {det['tag']} listens on {listen_ip}, not loopback. "
+            "For safety, bind the inbound to 127.0.0.1 in Core & Transport Management, "
+            "apply and restart it, then retry. This linker will not silently change Xray/V2Ray."
+        )
+        pause()
+        return
+    print("\nRegistered domains:")
+    for i, name in enumerate(domains["domains"], 1):
+        print(f" {i}. {name}")
+    raw = input("Select domain number: ").strip()
+    if not raw.isdigit() or not 1 <= int(raw) <= len(domains["domains"]):
+        fail("Invalid domain selection.")
+        pause()
+        return
+    domain = domains["domains"][int(raw) - 1]
+    available, enabled = _nginx_domain_paths(domain)
+    if os.path.lexists(available) or os.path.lexists(enabled):
+        fail(f"Nginx site already exists for {domain}; refusing to overwrite it: {available}")
+        pause()
+        return
+    ips = _domain_dns_records(domain)
+    server_ip = public_ip() or ""
+    print(f"\nDomain DNS answers: {', '.join(ips) if ips else 'none detected'}")
+    if not ips:
+        fail("The domain has no public DNS answer. Configure DNS before linking it.")
+        pause()
+        return
+    if server_ip and server_ip not in ips:
+        print(f"{YELLOW}DNS does not directly show this VPS IP (Cloudflare proxy may hide it). Verify the origin record before continuing.{RESET}")
+        if not confirm("Continue despite the DNS mismatch?"):
+            return
+    service_key = f"{det['proto']}:{det['tag']}"
+    print("\nPREVIEW — protocol/domain link")
+    print(f" Protocol: {det['proto'].upper()}\n Inbound tag: {det['tag']}")
+    print(f" Listen: {listen_ip}:{det['port']} (loopback only)")
+    print(f" Domain: {domain}\n WebSocket path: {det['ws_path']}")
+    print(f" Nginx config: {available}")
+    print(f" Domain registry service key: {service_key}")
+    if not confirm("Create this Nginx reverse proxy and assign the domain to this inbound?"):
+        return
+    if DRY_RUN:
+        print(f"{DIM}[dry-run] Would create Nginx site for {service_key} -> {domain}.{RESET}")
+        pause()
+        return
+    os.makedirs(NGINX_AVAILABLE, exist_ok=True)
+    os.makedirs(NGINX_ENABLED, exist_ok=True)
+    os.makedirs(DOMAIN_WEBROOT, mode=0o755, exist_ok=True)
+    ok, err = atomic_write(available, _nginx_domain_template(domain, det["port"], det["ws_path"]), mode=0o644)
+    if not ok:
+        fail("Could not write Nginx site: " + err)
+        pause()
+        return
+    try:
+        os.symlink(available, enabled)
+    except OSError as exc:
+        try:
+            os.unlink(available)
+        except OSError:
+            pass
+        fail("Could not enable Nginx site: " + str(exc))
+        pause()
+        return
+    ok, msg = _nginx_test_reload()
+    if not ok:
+        try:
+            os.unlink(enabled)
+            os.unlink(available)
+        except OSError:
+            pass
+        fail("Nginx rejected the site; new files were rolled back. " + msg)
+        pause()
+        return
+    domains["services"][service_key] = domain
+    if not save_domain_config(domains):
+        try:
+            os.unlink(enabled)
+            os.unlink(available)
+        except OSError:
+            pass
+        _nginx_test_reload()
+        fail("Nginx site was rolled back because the domain assignment could not be saved.")
+        pause()
+        return
+    audit("protocol-domain-link", f"service={service_key} domain={domain} port={det['port']} path={det['ws_path']}")
+    print(f"{GREEN}{det['proto'].upper()} inbound {det['tag']} is now reverse-proxied on {domain}{det['ws_path']}.{RESET}")
+    if confirm("Request a Let's Encrypt certificate for this domain now?"):
+        nginx_domain_issue_tls(domain, det["port"], det["ws_path"], available)
+    pause()
+
+
 def nginx_domain_menu():
     while True:
         header("DOMAIN WEB / TLS AUTOMATION")
-        print(" 1. Create Nginx HTTP WebSocket reverse proxy")
+        print(" 1. Create Nginx HTTP WebSocket reverse proxy (manual upstream)")
         print(" 2. Request / install Let's Encrypt TLS (existing site)")
-        print(" 3. Back")
+        print(" 3. Link an existing VLESS / VMess / Trojan WS inbound")
+        print(" 4. Back")
         choice = input("\nSelect: ").strip()
-        if choice == "3":
+        if choice == "4":
             return
         if choice == "1":
             nginx_domain_setup()
         elif choice == "2":
             nginx_domain_issue_tls()
+        elif choice == "3":
+            nginx_link_protocol_inbound()
         else:
             fail("Choose one of the listed options.")
 
