@@ -5,7 +5,7 @@ set -Eeuo pipefail
 # Supported targets: Ubuntu and Debian (systemd-based VPS).
 
 APP_NAME="MISTAH NEYMAR SUPER SCRIPT"
-APP_VERSION="2.1-protocols"
+APP_VERSION="3.0-dev"
 INSTALL_DIR="/opt/mistah-neymar-super-script"
 APP_FILE="MISTAH_NEYMAR_SUPER_SCRIPT.py"
 BIN_FILE="/usr/local/bin/mistah-neymar"
