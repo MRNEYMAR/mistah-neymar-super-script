@@ -4447,6 +4447,11 @@ def ssh_hardening():
 
 # ───────────────────────────── Multi-domain registry ─────────────────────────────
 def _valid_domain_name(value):
+    """Validate DNS names without restricting the TLD to a fixed extension list.
+
+    Accepts ordinary and multi-label suffixes (for example .com, .net, .org,
+    .site, .online and .co.uk); the final labels are validated syntactically.
+    """
     name = (value or "").strip().rstrip(".").lower()
     if not name or len(name) > 253 or "." not in name:
         return None
