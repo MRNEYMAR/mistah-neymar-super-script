@@ -1371,7 +1371,7 @@ def dashboard():
                 for p in ("d", "m", "h")]
         f_ssh = pool.submit(safe, lambda: len([u for u in ssh_sessions() if u != "root"]), 0)
         f_conn = pool.submit(safe, lambda: len(out_of(["ss", "-Htn", "state", "established"]).splitlines()), 0)
-        f_ports = pool.submit(safe, listening_ports, set())
+        f_ports = pool.submit(safe, listening_ports, (set(), False))
         cpu_pct, rate = sample_load()
         v4, v6 = f_ips.result()
         fqdn, virt, sub_text = f_fqdn.result(), f_virt.result(), f_web.result()
@@ -1379,7 +1379,7 @@ def dashboard():
         f_units.result()
         day, month, hour = (f.result() for f in f_vn)
         ssh_users, conns = f_ssh.result(), f_conn.result()
-        open_ports = f_ports.result()
+        open_ports, ss_ok = f_ports.result()
 
     os_name = cached("os", 3600, _os_name)
     host = socket.gethostname()
@@ -1450,7 +1450,7 @@ def dashboard():
             15,
             lambda: validate_core_config_file(core, core["config"]),
         )
-    proto_rows = protocol_runtime_status(core, cfg_ok, cfg, open_ports, True, reg)
+    proto_rows = protocol_runtime_status(core, cfg_ok, cfg, open_ports, ss_ok, reg)
 
     print(f" {BOLD}{'PROTOCOL / SERVICE':<18} {'STATUS':<15} {'PORT':<7} {'TRANS':<7} {'TLS':<8} {'ACCTS':<7} DETAILS{RESET}")
     line("─")
