@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-MISTAH NEYMAR SUPER SCRIPT — Ultimate VPS Control Center  (build 2.1, Targeted Corrections + Message Editor)
+MISTAH NEYMAR SUPER SCRIPT — VPS Control Center (v3.0 development)
 
 Genuine server-changing modules in this build:
   * Dashboard (live system, network, vnStat, real per-protocol port/config verification)
@@ -46,6 +46,7 @@ import tarfile
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import uuid as uuid_lib
@@ -60,7 +61,7 @@ try:
 except ImportError:
     sys.exit("MISTAH NEYMAR SUPER SCRIPT needs Linux (a VPS or Termux with proot).")
 
-VERSION = "2.1-protocols"
+VERSION = "3.0-dev"
 HOME_DIR = os.environ.get("VELTRIX_HOME", "/etc/veltrix")
 BACKUP_DIR = os.environ.get("VELTRIX_BACKUPS", "/var/backups/veltrix")
 CERT_DIR = os.path.join(HOME_DIR, "certs")
@@ -69,6 +70,7 @@ AUDIT_LOG = os.path.join(HOME_DIR, "audit.log")
 MSG_CONFIG = os.path.join(HOME_DIR, "server_message.json")
 MSG_FILE = os.path.join(HOME_DIR, "server_message.txt")
 SSH_BANNER_FILE = os.path.join(HOME_DIR, "ssh_banner.txt")
+DOMAIN_CONFIG = os.path.join(HOME_DIR, "domains.json")
 SSH_BANNER_CONF = "/etc/ssh/sshd_config.d/99-veltrix-banner.conf"
 SSH_LIMITS_FILE = "/etc/security/limits.d/99-veltrix.conf"
 MOTD_FILE = "/etc/motd"
@@ -1379,7 +1381,8 @@ def dashboard():
     uptime = f"{secs // 86400}d {(secs % 86400) // 3600}h {(secs % 3600) // 60}m"
     load = read_text("/proc/loadavg").split()
     virt = virt or "Physical / unknown"
-    domain = fqdn if "." in fqdn else "Not configured (hostname only)"
+    domain_cfg = load_domain_config()
+    domain = domain_cfg.get("primary") or (fqdn if "." in fqdn else "Not configured (hostname only)")
     sub_text = sub_text or "Not detected in web-server configs"
 
     print(f"{BOLD}1. DISPLAY PANEL{RESET}")
@@ -1479,7 +1482,7 @@ MENU_ITEMS = [
     ("6", "Service Control"), ("7", "SSL Certificate Management"),
     ("8", "Traffic & Quota Management"), ("9", "Expiry & Subscription Management"),
     ("10", "Task Manager & Cron Automation"), ("11", "Backup"), ("12", "Restore"),
-    ("W", "Server Welcome Message"), ("M", "MORE ACTIONS"), ("X", "Exit"),
+    ("D", "Domain Management"), ("W", "Server Welcome Message"), ("M", "MORE ACTIONS"), ("X", "Exit"),
 ]
 
 
@@ -2704,13 +2707,51 @@ def _choose_inbound(proto):
     return core, ibs[pick - 1]
 
 
+def _domain_tls_ready(domain):
+    """Return True only when this domain has an enabled Nginx TLS site and cert files."""
+    available, enabled = _nginx_domain_paths(domain)
+    if not os.path.isfile(available) or not os.path.islink(enabled):
+        return False
+    config = read_text(available)
+    cert = f"/etc/letsencrypt/live/{domain}/fullchain.pem"
+    key = f"/etc/letsencrypt/live/{domain}/privkey.pem"
+    return cert in config and key in config and os.path.isfile(cert) and os.path.isfile(key)
+
+
 def _client_share_info(name, rec, ib_det):
     proto = rec["proto"]
     host = ib_det.get("sni") or ib_det.get("ws_host") or server_host()
     port = ib_det["port"]
     net = ib_det["network"]
     sec = ib_det["security"]
-    remark = urllib.parse.quote(f"VELTRIX-{name}")
+
+    # A linked loopback WS inbound is advertised through its public HTTPS domain
+    # only after the Nginx site and Let's Encrypt certificate are actually present.
+    service_key = f"{proto}:{ib_det.get('tag', '')}"
+    domain_cfg = load_domain_config()
+    linked_domain = domain_cfg.get("services", {}).get(service_key)
+    if net == "ws" and sec == "none":
+        listen = ib_det.get("listen") or "0.0.0.0"
+        try:
+            loopback_only = ipaddress.ip_address(listen).is_loopback
+        except ValueError:
+            loopback_only = listen.lower() == "localhost"
+        if linked_domain and linked_domain in domain_cfg.get("domains", []):
+            if not _domain_tls_ready(linked_domain):
+                return "", {"error": f"{linked_domain} is assigned to this inbound, but its enabled Nginx HTTPS site/certificate is not ready. Complete TLS setup before sharing client details."}
+            host, port, sec = linked_domain, 443, "tls"
+            public_ws_host = linked_domain
+            public_sni = linked_domain
+        elif loopback_only:
+            return "", {"error": "This WebSocket inbound listens only on loopback. Link it to a domain and complete HTTPS before sharing client details."}
+        else:
+            public_ws_host = ib_det.get("ws_host") or ""
+            public_sni = ib_det.get("sni") or ""
+    else:
+        public_ws_host = ib_det.get("ws_host") or ""
+        public_sni = ib_det.get("sni") or (host if sec == "tls" else "")
+
+    remark = urllib.parse.quote(f"MISTAH-NEYMAR-{name}")
 
     if proto == "vless":
         params = {"type": net, "security": sec, "encryption": "none"}
@@ -2718,10 +2759,10 @@ def _client_share_info(name, rec, ib_det):
             params["flow"] = rec["flow"]
         if net == "ws":
             params["path"] = ib_det["ws_path"] or "/"
-            if ib_det["ws_host"]:
-                params["host"] = ib_det["ws_host"]
+            if public_ws_host:
+                params["host"] = public_ws_host
         if sec == "tls":
-            params["sni"] = ib_det["sni"] or host
+            params["sni"] = public_sni or host
         uri = f"vless://{rec['uuid']}@{host}:{port}?{urllib.parse.urlencode(params)}#{remark}"
         return uri, {
             "protocol": "vless",
@@ -2732,16 +2773,17 @@ def _client_share_info(name, rec, ib_det):
             "security": sec,
             "path": ib_det["ws_path"] if net == "ws" else None,
             "sni": params.get("sni"),
+            "domain": linked_domain if linked_domain and host == linked_domain else None,
         }
 
     if proto == "trojan":
         params = {"type": net, "security": sec}
         if net == "ws":
             params["path"] = ib_det["ws_path"] or "/"
-            if ib_det["ws_host"]:
-                params["host"] = ib_det["ws_host"]
+            if public_ws_host:
+                params["host"] = public_ws_host
         if sec == "tls":
-            params["sni"] = ib_det["sni"] or host
+            params["sni"] = public_sni or host
         pw_enc = urllib.parse.quote(rec["password"], safe="")
         uri = f"trojan://{pw_enc}@{host}:{port}?{urllib.parse.urlencode(params)}#{remark}"
         return uri, {
@@ -2753,12 +2795,13 @@ def _client_share_info(name, rec, ib_det):
             "security": sec,
             "path": ib_det["ws_path"] if net == "ws" else None,
             "sni": params.get("sni"),
+            "domain": linked_domain if linked_domain and host == linked_domain else None,
         }
 
     if proto == "vmess":
         vmess_obj = {
             "v": "2",
-            "ps": f"VELTRIX-{name}",
+            "ps": f"MISTAH-NEYMAR-{name}",
             "add": host,
             "port": str(port),
             "id": rec["uuid"],
@@ -2766,10 +2809,10 @@ def _client_share_info(name, rec, ib_det):
             "scy": "auto",
             "net": net,
             "type": "none",
-            "host": ib_det["ws_host"] or (ib_det["sni"] if sec == "tls" else ""),
+            "host": public_ws_host or (public_sni if sec == "tls" else ""),
             "path": ib_det["ws_path"] if net == "ws" else "",
             "tls": "tls" if sec == "tls" else "",
-            "sni": ib_det["sni"] or (host if sec == "tls" else ""),
+            "sni": public_sni,
         }
         b64 = base64.b64encode(json.dumps(vmess_obj, separators=(",", ":")).encode()).decode()
         return f"vmess://{b64}", vmess_obj
@@ -2804,14 +2847,19 @@ def print_proxy_credentials(name, rec, ib_det):
     if rec.get("password"):
         print(f" Password:  {BOLD}{rec['password']}{RESET}")
     print(f" Expires:   {rec['expiry']} | Quota: {q_txt}")
-    print(f"\n {BOLD}Share Link:{RESET}\n {CYAN}{uri}{RESET}")
-    print(f"\n {BOLD}Client Parameters:{RESET}\n {DIM}{json.dumps(client_obj, indent=2)}{RESET}")
+    if uri:
+        print(f"\n {BOLD}Share Link:{RESET}\n {CYAN}{uri}{RESET}")
+        print(f"\n {BOLD}Client Parameters:{RESET}\n {DIM}{json.dumps(client_obj, indent=2)}{RESET}")
+    else:
+        error_msg = client_obj.get("error", "Client endpoint is not ready.")
+        print(f"\n {YELLOW}Share link not generated:{RESET} {error_msg}")
+
     msg_cfg = load_message_config()
     if msg_cfg.get("enabled") and msg_cfg.get("message") and msg_cfg.get("include_in_proxy_remark", True):
         print(f"\n {BOLD}Server Notice (for client note/header — proxy wire protocol has no in-band MOTD):{RESET}")
         for r in msg_cfg["message"].splitlines():
             print(f"   {YELLOW}{r}{RESET}")
-    if shutil.which("qrencode"):
+    if uri and shutil.which("qrencode"):
         rc, qr, _ = run(["qrencode", "-t", "ANSIUTF8", "-m", "1", uri], timeout=5)
         if rc == 0 and qr:
             print(f"\n{qr}")
@@ -3483,8 +3531,10 @@ def provision_inbound_wizard(default_proto=None):
             if ws_host:
                 ws_cfg["host"] = ws_host
             stream["wsSettings"] = ws_cfg
-            if sec == "none" and confirm("Bind WS inbound to 127.0.0.1 only (for Nginx/Caddy reverse proxy)?"):
-                listen_ip = "127.0.0.1"
+            if sec == "none":
+                print("\\n Plain WebSocket is safest behind a local reverse proxy.")
+                if confirm("Bind this inbound to 127.0.0.1 and prepare it for a domain + Nginx + HTTPS?"):
+                    listen_ip = "127.0.0.1"
 
         if sec == "tls":
             cp, kp, sni = _pick_tls_cert()
@@ -3524,6 +3574,11 @@ def provision_inbound_wizard(default_proto=None):
     if ib.get("listen") == "127.0.0.1" and net == "ws":
         print(f"\n {BOLD}Nginx Reverse Proxy Snippet (proxy port 443 -> 127.0.0.1:{port}):{RESET}")
         print(f"{DIM} location {ws_path} {{\n   proxy_redirect off;\n   proxy_pass http://127.0.0.1:{port};\n   proxy_http_version 1.1;\n   proxy_set_header Upgrade $http_upgrade;\n   proxy_set_header Connection \"upgrade\";\n   proxy_set_header Host $host;\n }}{RESET}")
+        domains = load_domain_config()
+        if domains.get("domains") and confirm("Continue with domain selection and automatic Nginx reverse-proxy setup now?"):
+            nginx_link_protocol_inbound()
+        elif not domains.get("domains"):
+            print(f"{YELLOW}No domain is registered yet. Add one in Domain Management, then use the protocol-to-domain linker.{RESET}")
     pause()
     return tag
 
@@ -4442,6 +4497,920 @@ def ssh_hardening():
     pause()
 
 
+
+# ───────────────────────────── Multi-domain registry ─────────────────────────────
+def _valid_domain_name(value):
+    """Validate DNS names without restricting the TLD to a fixed extension list.
+
+    Accepts ordinary and multi-label suffixes (for example .com, .net, .org,
+    .site, .online and .co.uk); the final labels are validated syntactically.
+    """
+    name = (value or "").strip().rstrip(".").lower()
+    if not name or len(name) > 253 or "." not in name:
+        return None
+    try:
+        ipaddress.ip_address(name)
+        return None
+    except ValueError:
+        pass
+    labels = name.split(".")
+    if len(labels) < 2 or any(
+        not 1 <= len(label) <= 63
+        or not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?", label)
+        for label in labels
+    ):
+        return None
+    return name
+
+
+def load_domain_config():
+    default = {"primary": "", "domains": [], "services": {}, "updated_at": ""}
+    try:
+        data = json.loads(read_text(DOMAIN_CONFIG))
+        if not isinstance(data, dict):
+            return default
+        domains = []
+        for item in data.get("domains", []):
+            name = _valid_domain_name(item)
+            if name and name not in domains:
+                domains.append(name)
+        primary = _valid_domain_name(data.get("primary", "")) or ""
+        if primary and primary not in domains:
+            domains.insert(0, primary)
+        services = data.get("services", {})
+        if not isinstance(services, dict):
+            services = {}
+        services = {
+            str(key): name for key, value in services.items()
+            if (name := _valid_domain_name(value)) and name in domains
+        }
+        default.update({"primary": primary, "domains": domains, "services": services,
+                        "updated_at": str(data.get("updated_at", ""))})
+    except (OSError, ValueError, TypeError):
+        pass
+    return default
+
+
+def save_domain_config(config):
+    primary = _valid_domain_name(config.get("primary", "")) or ""
+    domains = []
+    for item in config.get("domains", []):
+        name = _valid_domain_name(item)
+        if name and name not in domains:
+            domains.append(name)
+    if primary and primary not in domains:
+        domains.insert(0, primary)
+    services = {
+        str(key): name for key, value in config.get("services", {}).items()
+        if (name := _valid_domain_name(value)) and name in domains
+    }
+    payload = {"primary": primary, "domains": domains, "services": services,
+               "updated_at": datetime.now().isoformat(timespec="seconds")}
+    ok, err = atomic_write(DOMAIN_CONFIG, json.dumps(payload, indent=2) + "\n", mode=0o600)
+    if ok:
+        audit("domain-config-update", f"primary={primary or 'unset'} domains={len(domains)}")
+        return True
+    print(f"{RED}Could not save domain settings: {err}{RESET}")
+    return False
+
+
+def _domain_dns_records(domain):
+    records = set()
+    try:
+        for result in socket.getaddrinfo(domain, None, socket.AF_UNSPEC, socket.SOCK_STREAM):
+            records.add(result[4][0].split("%", 1)[0])
+    except OSError:
+        pass
+    return sorted(records)
+
+
+
+# ───────────────────────────── Cloudflare DNS integration ─────────────────────────────
+CLOUDFLARE_TOKEN_FILE = os.path.join(HOME_DIR, "cloudflare_api_token")
+CLOUDFLARE_API_BASE = "https://api.cloudflare.com/client/v4"
+CLOUDFLARE_RECORD_TYPES = ("A", "AAAA", "CNAME", "TXT", "MX", "NS", "CAA")
+
+
+def cloudflare_token():
+    """Read the Cloudflare token only from a root-owned, mode-0600 local file."""
+    try:
+        st = os.stat(CLOUDFLARE_TOKEN_FILE)
+        if st.st_mode & 0o077:
+            if is_root() and not DRY_RUN:
+                os.chmod(CLOUDFLARE_TOKEN_FILE, 0o600)
+                st = os.stat(CLOUDFLARE_TOKEN_FILE)
+            else:
+                print(f"{YELLOW}Cloudflare token file is not private (expected mode 0600). Run the panel as root to repair it.{RESET}")
+                return ""
+        if hasattr(os, "geteuid") and st.st_uid != 0:
+            print(f"{YELLOW}Cloudflare token file must be owned by root. Refusing to read it.{RESET}")
+            return ""
+        token = read_text(CLOUDFLARE_TOKEN_FILE).strip()
+        return token if token and "\n" not in token else ""
+    except OSError:
+        return ""
+
+
+def cloudflare_api(method, path, payload=None, timeout=20):
+    """Call Cloudflare API. Never include credentials in errors, output, or audit logs."""
+    token = cloudflare_token()
+    if not token:
+        return False, None, "Cloudflare API token is not configured."
+    if not path.startswith("/") or ".." in path:
+        return False, None, "Invalid Cloudflare API path."
+    url = CLOUDFLARE_API_BASE + path
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    req = urllib.request.Request(
+        url, data=data, method=method.upper(),
+        headers={"Authorization": "Bearer " + token,
+                 "Content-Type": "application/json",
+                 "User-Agent": "Mistah-Neymar-Super-Script/3.0"}
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as response:
+            body = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        try:
+            detail = json.loads(exc.read().decode("utf-8"))
+            messages = [str(x.get("message", "")) for x in detail.get("errors", []) if isinstance(x, dict)]
+            message = "; ".join(messages)[:400] or f"HTTP {exc.code}"
+        except Exception:
+            message = f"HTTP {exc.code}"
+        return False, None, message
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        return False, None, f"Cloudflare request failed: {type(exc).__name__}"
+    if not isinstance(body, dict) or not body.get("success"):
+        errors = body.get("errors", []) if isinstance(body, dict) else []
+        message = "; ".join(str(x.get("message", "")) for x in errors if isinstance(x, dict))
+        return False, None, (message or "Cloudflare API returned an unsuccessful response")[:400]
+    return True, body.get("result"), ""
+
+
+def cloudflare_save_token():
+    if not need_root():
+        return
+    header("CLOUDFLARE API TOKEN")
+    print("Create a token in Cloudflare: My Profile > API Tokens > Create Token.")
+    print("Recommended permissions: Zone / DNS / Edit and Zone / Zone / Read.")
+    print("Restrict Zone Resources to only the domains you intend to manage.")
+    print("The token is stored locally with mode 0600 and is never sent to GitHub.")
+    token = getpass.getpass("\nPaste Cloudflare API token (input hidden): ").strip()
+    if not token or len(token) > 4096 or any(c.isspace() for c in token):
+        fail("Token is empty or has an invalid format.")
+        return
+    if not confirm("Save this token locally?"):
+        return
+    ok, err = atomic_write(CLOUDFLARE_TOKEN_FILE, token + "\n", mode=0o600)
+    if ok:
+        audit("cloudflare-token-save", "token stored locally; value omitted")
+        print(f"{GREEN}Token saved securely at {CLOUDFLARE_TOKEN_FILE}.{RESET}")
+    else:
+        print(f"{RED}Could not save token: {err}{RESET}")
+    pause()
+
+
+def cloudflare_list_zones():
+    ok, result, err = cloudflare_api("GET", "/zones?per_page=50&page=1")
+    if not ok:
+        return False, [], err
+    zones = result if isinstance(result, list) else []
+    return True, zones, ""
+
+
+def cloudflare_choose_zone(zones, preferred=""):
+    if preferred:
+        for zone in zones:
+            if zone.get("name") == preferred:
+                return zone
+    if not zones:
+        print("No Cloudflare zones are visible to this token.")
+        return None
+    print("\nCloudflare zones available to this token:")
+    for i, zone in enumerate(zones, 1):
+        print(f" {i}. {zone.get('name', 'unknown')} | {zone.get('status', 'unknown')} | {zone.get('plan', {}).get('name', 'plan unknown')}")
+    raw = input("Select zone number (Enter = cancel): ").strip()
+    if not raw:
+        return None
+    if not raw.isdigit() or not 1 <= int(raw) <= len(zones):
+        print(f"{RED}Invalid zone selection.{RESET}")
+        return None
+    return zones[int(raw) - 1]
+
+
+def cloudflare_record_name_valid(name, zone_name):
+    name = (name or "").strip().rstrip(".").lower()
+    zone_name = _valid_domain_name(zone_name)
+    if name == "@":
+        return zone_name
+    full = _valid_domain_name(name)
+    if full and (full == zone_name or full.endswith("." + zone_name)):
+        return full
+    if re.fullmatch(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?", name):
+        return name + "." + zone_name
+    return None
+
+
+def cloudflare_record_payload(zone_name, existing=None):
+    existing = existing or {}
+    print("\nSupported record types: " + ", ".join(CLOUDFLARE_RECORD_TYPES))
+    kind = (input(f"Record type [{existing.get('type', 'A')}]: ").strip().upper()
+            or existing.get("type", "A")).upper()
+    if kind not in CLOUDFLARE_RECORD_TYPES:
+        print(f"{RED}Unsupported DNS record type.{RESET}")
+        return None
+    raw_name = input(f"Name / host [{existing.get('name', '@')}]: ").strip() or existing.get("name", "@")
+    name = cloudflare_record_name_valid(raw_name, zone_name)
+    if not name:
+        print(f"{RED}Invalid record name. Use @, a host label, or a name inside this zone.{RESET}")
+        return None
+    content = input(f"Content / target [{existing.get('content', '')}]: ").strip() or existing.get("content", "")
+    if not content or len(content) > 2048:
+        print(f"{RED}Record content is empty or too long.{RESET}")
+        return None
+    if kind == "A":
+        try:
+            if ipaddress.ip_address(content).version != 4:
+                raise ValueError()
+        except ValueError:
+            print(f"{RED}A records require an IPv4 address.{RESET}")
+            return None
+    elif kind == "AAAA":
+        try:
+            if ipaddress.ip_address(content).version != 6:
+                raise ValueError()
+        except ValueError:
+            print(f"{RED}AAAA records require an IPv6 address.{RESET}")
+            return None
+    elif kind == "CNAME":
+        content = _valid_domain_name(content)
+        if not content:
+            print(f"{RED}CNAME target must be a valid domain name.{RESET}")
+            return None
+    payload = {"type": kind, "name": name, "content": content, "ttl": 1}
+    if kind in ("A", "AAAA", "CNAME"):
+        default_proxy = bool(existing.get("proxied", False))
+        raw_proxy = input(f"Enable Cloudflare proxy? [{'Y/n' if default_proxy else 'y/N'}]: ").strip().lower()
+        payload["proxied"] = default_proxy if not raw_proxy else raw_proxy in ("y", "yes")
+    if kind == "MX":
+        raw_priority = input(f"MX priority [{existing.get('priority', 10)}]: ").strip()
+        try:
+            payload["priority"] = int(raw_priority or existing.get("priority", 10))
+            if not 0 <= payload["priority"] <= 65535:
+                raise ValueError()
+        except (TypeError, ValueError):
+            print(f"{RED}MX priority must be from 0 to 65535.{RESET}")
+            return None
+    return payload
+
+
+def cloudflare_dns_menu():
+    while True:
+        header("CLOUDFLARE DNS MANAGEMENT")
+        print(" Token: " + ("configured" if cloudflare_token() else "not configured"))
+        line()
+        print(" 1. Save / replace API token")
+        print(" 2. Verify token and list zones")
+        print(" 3. List DNS records")
+        print(" 4. Create DNS record")
+        print(" 5. Edit DNS record")
+        print(" 6. Delete DNS record")
+        print(" 7. Remove locally stored API token")
+        print("\n 0. Back")
+        choice = input("\nSelect: ").strip()
+        if choice == "0":
+            return
+        if choice == "1":
+            cloudflare_save_token()
+            continue
+        if choice == "7":
+            if not need_root():
+                continue
+            if os.path.exists(CLOUDFLARE_TOKEN_FILE) and confirm("Delete the locally stored Cloudflare token?"):
+                try:
+                    os.unlink(CLOUDFLARE_TOKEN_FILE)
+                    audit("cloudflare-token-delete", "local token file removed")
+                    print(f"{GREEN}Local token file removed. Revoke the token in Cloudflare too if it is no longer needed.{RESET}")
+                except OSError as exc:
+                    print(f"{RED}Could not remove token file: {exc}{RESET}")
+                pause()
+            continue
+        if choice not in ("2", "3", "4", "5", "6"):
+            print(f"{YELLOW}Choose one of the listed options.{RESET}")
+            pause()
+            continue
+        ok, zones, err = cloudflare_list_zones()
+        if not ok:
+            fail("Cloudflare API: " + err)
+            continue
+        if choice == "2":
+            print(f"\n{GREEN}Token verified. {len(zones)} zone(s) accessible.{RESET}")
+            for zone in zones:
+                print(f" - {zone.get('name')} [{zone.get('status', 'unknown')}]")
+            pause()
+            continue
+        cfg = load_domain_config()
+        preferred = cfg.get("primary", "")
+        zone = cloudflare_choose_zone(zones, preferred)
+        if not zone:
+            continue
+        zone_id, zone_name = zone.get("id"), zone.get("name")
+        if not zone_id or not _valid_domain_name(zone_name):
+            fail("Cloudflare returned an invalid zone object.")
+            continue
+        if zone_name not in cfg.get("domains", []):
+            print(f"{YELLOW}{zone_name} is accessible in Cloudflare but is not in the local domain registry.{RESET}")
+            if confirm("Add it to the local domain registry?"):
+                cfg["domains"].append(zone_name)
+                if not cfg.get("primary"):
+                    cfg["primary"] = zone_name
+                save_domain_config(cfg)
+        endpoint = f"/zones/{urllib.parse.quote(zone_id, safe='')}/dns_records?per_page=100&page=1"
+        ok, records, err = cloudflare_api("GET", endpoint)
+        if not ok:
+            fail("Could not list DNS records: " + err)
+            continue
+        records = records if isinstance(records, list) else []
+        if choice == "3":
+            print(f"\nDNS records for {zone_name}:")
+            for rec in records:
+                print(f" {rec.get('id')} | {rec.get('type')} | {rec.get('name')} -> {rec.get('content')} | TTL {rec.get('ttl')} | proxied={rec.get('proxied', False)}")
+            if not records:
+                print(" (no records)")
+            pause()
+        elif choice == "4":
+            payload = cloudflare_record_payload(zone_name)
+            if not payload:
+                pause()
+                continue
+            print("\nPREVIEW — no DNS change has been made:")
+            print(json.dumps(payload, indent=2))
+            if not confirm(f"Create this record in Cloudflare zone {zone_name}?"):
+                continue
+            ok, result, err = cloudflare_api("POST", endpoint, payload)
+            if ok:
+                audit("cloudflare-dns-create", f"zone={zone_name} type={payload['type']} name={payload['name']}")
+                print(f"{GREEN}DNS record created. Cloudflare record ID: {result.get('id')}{RESET}")
+            else:
+                print(f"{RED}DNS record was not created: {err}{RESET}")
+            pause()
+        else:
+            if not records:
+                fail("This zone has no DNS records.")
+                continue
+            for i, rec in enumerate(records, 1):
+                print(f" {i}. {rec.get('type')} {rec.get('name')} -> {rec.get('content')} | ID {rec.get('id')}")
+            raw = input("Select record number (Enter = cancel): ").strip()
+            if not raw:
+                continue
+            if not raw.isdigit() or not 1 <= int(raw) <= len(records):
+                fail("Invalid record selection.")
+                continue
+            rec = records[int(raw) - 1]
+            record_id = rec.get("id")
+            if not record_id:
+                fail("Cloudflare record ID is missing.")
+                continue
+            record_endpoint = endpoint.split("?")[0] + "/" + urllib.parse.quote(record_id, safe="")
+            if choice == "5":
+                payload = cloudflare_record_payload(zone_name, rec)
+                if not payload:
+                    pause()
+                    continue
+                print("\nPREVIEW — existing record:")
+                print(json.dumps({k: rec.get(k) for k in ("type", "name", "content", "ttl", "proxied", "priority")}, indent=2))
+                print("Proposed record:")
+                print(json.dumps(payload, indent=2))
+                if not confirm("Apply this DNS record update?"):
+                    continue
+                ok, result, err = cloudflare_api("PUT", record_endpoint, payload)
+                if ok:
+                    audit("cloudflare-dns-update", f"zone={zone_name} record={record_id}")
+                    print(f"{GREEN}DNS record updated.{RESET}")
+                else:
+                    print(f"{RED}DNS record was not updated: {err}{RESET}")
+                pause()
+            elif choice == "6":
+                print("\nRecord selected for deletion:")
+                print(json.dumps({k: rec.get(k) for k in ("type", "name", "content", "id")}, indent=2))
+                if not confirm("Permanently delete this Cloudflare DNS record?"):
+                    continue
+                ok, result, err = cloudflare_api("DELETE", record_endpoint)
+                if ok:
+                    audit("cloudflare-dns-delete", f"zone={zone_name} record={record_id}")
+                    print(f"{GREEN}DNS record deleted.{RESET}")
+                else:
+                    print(f"{RED}DNS record was not deleted: {err}{RESET}")
+                pause()
+
+
+
+# ───────────────────────────── Domain Nginx / TLS integration ─────────────────────────────
+NGINX_AVAILABLE = "/etc/nginx/sites-available"
+NGINX_ENABLED = "/etc/nginx/sites-enabled"
+DOMAIN_WEBROOT = "/var/www/mistah-neymar-acme"
+
+
+def _nginx_domain_paths(domain):
+    safe = re.sub(r"[^a-z0-9.-]", "_", domain)
+    return (os.path.join(NGINX_AVAILABLE, safe + ".conf"),
+            os.path.join(NGINX_ENABLED, safe + ".conf"))
+
+
+def _nginx_test_reload():
+    if not shutil.which("nginx"):
+        return False, "Nginx is not installed."
+    rc, out, err = run(["nginx", "-t"], timeout=20)
+    if rc != 0:
+        return False, (err or out or "nginx -t failed")[:1000]
+    rc, out, err = run(["systemctl", "reload", "nginx"], timeout=30)
+    if rc != 0:
+        return False, (err or out or "Nginx reload failed")[:1000]
+    return True, out or "Nginx configuration validated and reloaded."
+
+
+def _domain_in_registry(domain):
+    cfg = load_domain_config()
+    return domain in cfg.get("domains", [])
+
+
+def _nginx_domain_template(domain, upstream_port, ws_path, tls=False):
+    challenge = (
+        "    location ^~ /.well-known/acme-challenge/ {\n"
+        f"        root {DOMAIN_WEBROOT};\n"
+        "        default_type text/plain;\n"
+        "        try_files $uri =404;\n"
+        "    }\n"
+    )
+    proxy = (
+        f"    location {ws_path} {{\n"
+        f"        proxy_pass http://127.0.0.1:{upstream_port};\n"
+        "        proxy_http_version 1.1;\n"
+        "        proxy_set_header Upgrade $http_upgrade;\n"
+        "        proxy_set_header Connection \"upgrade\";\n"
+        "        proxy_set_header Host $host;\n"
+        "        proxy_set_header X-Real-IP $remote_addr;\n"
+        "        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n"
+        "        proxy_set_header X-Forwarded-Proto $scheme;\n"
+        "        proxy_read_timeout 3600s;\n"
+        "    }\n"
+    )
+    if not tls:
+        return (
+            "server {\n"
+            "    listen 80;\n"
+            "    listen [::]:80;\n"
+            f"    server_name {domain};\n"
+            + challenge + proxy + "}\n"
+        )
+    return (
+        "server {\n"
+        "    listen 80;\n"
+        "    listen [::]:80;\n"
+        f"    server_name {domain};\n"
+        + challenge
+        + "    location / { return 301 https://$host$request_uri; }\n"
+        "}\n\n"
+        "server {\n"
+        "    listen 443 ssl;\n"
+        "    listen [::]:443 ssl;\n"
+        f"    server_name {domain};\n"
+        f"    ssl_certificate /etc/letsencrypt/live/{domain}/fullchain.pem;\n"
+        f"    ssl_certificate_key /etc/letsencrypt/live/{domain}/privkey.pem;\n"
+        "    ssl_protocols TLSv1.2 TLSv1.3;\n"
+        + proxy + "}\n"
+    )
+
+
+def nginx_domain_setup():
+    header("DOMAIN NGINX / WEBSOCKET SETUP")
+    if not need_root():
+        return
+    if not shutil.which("nginx"):
+        fail("Nginx is not installed. Install Nginx first, then retry.")
+        pause()
+        return
+    cfg = load_domain_config()
+    if not cfg.get("domains"):
+        fail("Add a domain to Multi-Domain Management first.")
+        pause()
+        return
+    print("Registered domains:")
+    for i, name in enumerate(cfg["domains"], 1):
+        print(f" {i}. {name}")
+    raw = input("Select domain number: ").strip()
+    if not raw.isdigit() or not 1 <= int(raw) <= len(cfg["domains"]):
+        fail("Invalid domain selection.")
+        pause()
+        return
+    domain = cfg["domains"][int(raw) - 1]
+    port = ask_int("Local upstream port (the service must listen on 127.0.0.1): ", 1, 1, 65535)
+    if port is None:
+        return
+    ws_path = input("WebSocket URL path [/ws]: ").strip() or "/ws"
+    if not ws_path.startswith("/") or any(ch.isspace() for ch in ws_path) or any(ch in ws_path for ch in "{};"):
+        fail("Use a URL path beginning with / and without spaces, braces or semicolons.")
+        pause()
+        return
+    ips = _domain_dns_records(domain)
+    server_ip = public_ip() or ""
+    print(f"\nDNS answers: {', '.join(ips) if ips else 'none detected'}")
+    if server_ip:
+        print(f"Detected VPS public IP: {server_ip}")
+    if not ips:
+        fail("The domain currently has no public DNS answer. Configure its DNS first.")
+        pause()
+        return
+    if server_ip and server_ip not in ips:
+        print(f"{YELLOW}DNS does not directly show this VPS IP. Cloudflare proxying can hide the origin IP, but verify the DNS target before continuing.{RESET}")
+        if not confirm("Continue despite the DNS mismatch?"):
+            return
+    available, enabled = _nginx_domain_paths(domain)
+    if os.path.lexists(available) or os.path.lexists(enabled):
+        fail(f"Nginx config already exists for {domain}; refusing to overwrite it: {available}")
+        pause()
+        return
+    print("\nPREVIEW — HTTP WebSocket reverse proxy")
+    print(f" Domain: {domain}\n Upstream: 127.0.0.1:{port}\n WebSocket path: {ws_path}")
+    print(f" Config: {available}")
+    if not confirm("Create this Nginx site and reload Nginx?"):
+        return
+    if DRY_RUN:
+        print(f"{DIM}[dry-run] Would write {available}, enable it, run nginx -t and reload.{RESET}")
+        pause()
+        return
+    os.makedirs(NGINX_AVAILABLE, exist_ok=True)
+    os.makedirs(NGINX_ENABLED, exist_ok=True)
+    os.makedirs(DOMAIN_WEBROOT, mode=0o755, exist_ok=True)
+    ok, err = atomic_write(available, _nginx_domain_template(domain, port, ws_path), mode=0o644)
+    if not ok:
+        fail("Could not write Nginx site: " + err)
+        pause()
+        return
+    try:
+        os.symlink(available, enabled)
+    except OSError as exc:
+        os.unlink(available)
+        fail("Could not enable Nginx site: " + str(exc))
+        pause()
+        return
+    ok, msg = _nginx_test_reload()
+    if not ok:
+        try:
+            os.unlink(enabled)
+            os.unlink(available)
+        except OSError:
+            pass
+        run(["nginx", "-t"], timeout=20)
+        fail("Nginx rejected the new site; created files were rolled back. " + msg)
+        pause()
+        return
+    audit("domain-nginx-create", f"domain={domain} upstream=127.0.0.1:{port} path={ws_path}")
+    print(f"{GREEN}HTTP reverse proxy is active for {domain}.{RESET}")
+    print("Next: request a Let's Encrypt certificate from this menu. Ensure TCP ports 80 and 443 reach this VPS.")
+    if confirm("Request a Let's Encrypt certificate now?"):
+        nginx_domain_issue_tls(domain, port, ws_path, available)
+    pause()
+
+
+def nginx_domain_issue_tls(domain=None, upstream_port=None, ws_path=None, config_path=None):
+    if not need_root():
+        return
+    if not shutil.which("certbot"):
+        fail("Certbot is not installed. Install it with: apt install certbot python3-certbot-nginx")
+        return
+    if not domain:
+        cfg = load_domain_config()
+        if not cfg.get("domains"):
+            fail("No registered domains.")
+            return
+        for i, name in enumerate(cfg["domains"], 1):
+            print(f" {i}. {name}")
+        raw = input("Select domain number: ").strip()
+        if not raw.isdigit() or not 1 <= int(raw) <= len(cfg["domains"]):
+            fail("Invalid domain selection.")
+            return
+        domain = cfg["domains"][int(raw) - 1]
+        available, enabled = _nginx_domain_paths(domain)
+        if not os.path.isfile(available) or not os.path.islink(enabled):
+            fail("Configure the HTTP Nginx reverse proxy for this domain first.")
+            return
+        current = read_text(available)
+        match = re.search(
+            r"location\s+(/[^\s{]+)\s*\{(?:(?!\n\s*\}).)*?proxy_pass http://127\.0\.0\.1:(\d+);",
+            current, re.S
+        )
+        if not match:
+            fail("Could not safely identify the existing WebSocket location and upstream port.")
+            return
+        ws_path, upstream_port, config_path = match.group(1), int(match.group(2)), available
+    email = input("Email address for Let's Encrypt notices: ").strip()
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        fail("Enter a valid email address.")
+        return
+    ips = _domain_dns_records(domain)
+    server_ip = public_ip() or ""
+    if not ips:
+        fail("The domain has no public DNS answer; certificate validation cannot proceed.")
+        return
+    if server_ip and server_ip not in ips:
+        print(f"{YELLOW}DNS does not directly return this VPS IP. Check Cloudflare proxy/origin settings and routing before HTTP-01 validation.{RESET}")
+        if not confirm("Try certificate issuance anyway?"):
+            return
+    print("\nPREVIEW — Let's Encrypt HTTP-01 certificate")
+    print(f" Domain: {domain}\n Email: {email}\n Challenge webroot: {DOMAIN_WEBROOT}")
+    print(" TCP port 80 must be reachable from the public Internet.")
+    if not confirm("Run Certbot and request this certificate?"):
+        return
+    if DRY_RUN:
+        print(f"{DIM}[dry-run] Would run certbot certonly --webroot for {domain}.{RESET}")
+        return
+    os.makedirs(DOMAIN_WEBROOT, mode=0o755, exist_ok=True)
+    ok, msg = act([
+        "certbot", "certonly", "--webroot", "-w", DOMAIN_WEBROOT,
+        "-d", domain, "--email", email, "--agree-tos", "--non-interactive",
+        "--preferred-challenges", "http"
+    ], timeout=180)
+    if not ok:
+        fail("Let's Encrypt issuance failed: " + msg)
+        return
+    old_config = read_text(config_path)
+    new_config = _nginx_domain_template(domain, upstream_port, ws_path, tls=True)
+    ok, err = atomic_write(config_path, new_config, mode=0o644)
+    if not ok:
+        fail("Certificate issued, but Nginx config could not be updated: " + err)
+        return
+    ok, msg = _nginx_test_reload()
+    if not ok:
+        atomic_write(config_path, old_config, mode=0o644)
+        _nginx_test_reload()
+        fail("Certificate was issued, but HTTPS config failed validation; previous HTTP config restored. " + msg)
+        return
+    audit("domain-tls-issue", f"domain={domain} issuer=letsencrypt")
+    print(f"{GREEN}HTTPS is active for {domain}; Certbot will manage renewal.{RESET}")
+
+
+def nginx_link_protocol_inbound():
+    """Create an Nginx site for an existing loopback-only VLESS/VMess/Trojan WS inbound."""
+    header("LINK PROTOCOL WEBSOCKET INBOUND TO DOMAIN")
+    if not need_root():
+        return
+    if not shutil.which("nginx"):
+        fail("Nginx is not installed. Install Nginx first, then retry.")
+        pause()
+        return
+    domains = load_domain_config()
+    if not domains.get("domains"):
+        fail("Register a domain in Multi-Domain Management first.")
+        pause()
+        return
+    core = detect_core()
+    if not core or not core.get("bin"):
+        fail("Xray/V2Ray core is not installed.")
+        pause()
+        return
+    cfg, err = load_core_config(core)
+    if cfg is None:
+        fail(err)
+        pause()
+        return
+    candidates = []
+    for proto in ("vless", "vmess", "trojan"):
+        for ib in core_inbounds(cfg, proto):
+            det = inbound_details(ib)
+            if det["network"] == "ws" and det["security"] == "none":
+                candidates.append(det)
+    if not candidates:
+        fail("No plain-WebSocket VLESS/VMess/Trojan inbound found. Create one with WS transport and Security=None first.")
+        pause()
+        return
+    print("Available plain-WebSocket inbounds:")
+    for i, det in enumerate(candidates, 1):
+        print(f" {i}. {det['proto'].upper()} | {det['tag']} | listen {det['listen']}:{det['port']} | path {det['ws_path']}")
+    raw = input("Select inbound number: ").strip()
+    if not raw.isdigit() or not 1 <= int(raw) <= len(candidates):
+        fail("Invalid inbound selection.")
+        pause()
+        return
+    det = candidates[int(raw) - 1]
+    listen_ip = det["listen"]
+    try:
+        loopback = ipaddress.ip_address(listen_ip).is_loopback
+    except ValueError:
+        loopback = listen_ip.lower() == "localhost"
+    if not loopback:
+        fail(
+            f"Inbound {det['tag']} listens on {listen_ip}, not loopback. "
+            "For safety, bind the inbound to 127.0.0.1 in Core & Transport Management, "
+            "apply and restart it, then retry. This linker will not silently change Xray/V2Ray."
+        )
+        pause()
+        return
+    print("\nRegistered domains:")
+    for i, name in enumerate(domains["domains"], 1):
+        print(f" {i}. {name}")
+    raw = input("Select domain number: ").strip()
+    if not raw.isdigit() or not 1 <= int(raw) <= len(domains["domains"]):
+        fail("Invalid domain selection.")
+        pause()
+        return
+    domain = domains["domains"][int(raw) - 1]
+    available, enabled = _nginx_domain_paths(domain)
+    if os.path.lexists(available) or os.path.lexists(enabled):
+        fail(f"Nginx site already exists for {domain}; refusing to overwrite it: {available}")
+        pause()
+        return
+    ips = _domain_dns_records(domain)
+    server_ip = public_ip() or ""
+    print(f"\nDomain DNS answers: {', '.join(ips) if ips else 'none detected'}")
+    if not ips:
+        fail("The domain has no public DNS answer. Configure DNS before linking it.")
+        pause()
+        return
+    if server_ip and server_ip not in ips:
+        print(f"{YELLOW}DNS does not directly show this VPS IP (Cloudflare proxy may hide it). Verify the origin record before continuing.{RESET}")
+        if not confirm("Continue despite the DNS mismatch?"):
+            return
+    service_key = f"{det['proto']}:{det['tag']}"
+    print("\nPREVIEW — protocol/domain link")
+    print(f" Protocol: {det['proto'].upper()}\n Inbound tag: {det['tag']}")
+    print(f" Listen: {listen_ip}:{det['port']} (loopback only)")
+    print(f" Domain: {domain}\n WebSocket path: {det['ws_path']}")
+    print(f" Nginx config: {available}")
+    print(f" Domain registry service key: {service_key}")
+    if not confirm("Create this Nginx reverse proxy and assign the domain to this inbound?"):
+        return
+    if DRY_RUN:
+        print(f"{DIM}[dry-run] Would create Nginx site for {service_key} -> {domain}.{RESET}")
+        pause()
+        return
+    os.makedirs(NGINX_AVAILABLE, exist_ok=True)
+    os.makedirs(NGINX_ENABLED, exist_ok=True)
+    os.makedirs(DOMAIN_WEBROOT, mode=0o755, exist_ok=True)
+    ok, err = atomic_write(available, _nginx_domain_template(domain, det["port"], det["ws_path"]), mode=0o644)
+    if not ok:
+        fail("Could not write Nginx site: " + err)
+        pause()
+        return
+    try:
+        os.symlink(available, enabled)
+    except OSError as exc:
+        try:
+            os.unlink(available)
+        except OSError:
+            pass
+        fail("Could not enable Nginx site: " + str(exc))
+        pause()
+        return
+    ok, msg = _nginx_test_reload()
+    if not ok:
+        try:
+            os.unlink(enabled)
+            os.unlink(available)
+        except OSError:
+            pass
+        fail("Nginx rejected the site; new files were rolled back. " + msg)
+        pause()
+        return
+    domains["services"][service_key] = domain
+    if not save_domain_config(domains):
+        try:
+            os.unlink(enabled)
+            os.unlink(available)
+        except OSError:
+            pass
+        _nginx_test_reload()
+        fail("Nginx site was rolled back because the domain assignment could not be saved.")
+        pause()
+        return
+    audit("protocol-domain-link", f"service={service_key} domain={domain} port={det['port']} path={det['ws_path']}")
+    print(f"{GREEN}{det['proto'].upper()} inbound {det['tag']} is now reverse-proxied on {domain}{det['ws_path']}.{RESET}")
+    if confirm("Request a Let's Encrypt certificate for this domain now?"):
+        nginx_domain_issue_tls(domain, det["port"], det["ws_path"], available)
+    pause()
+
+
+def nginx_domain_menu():
+    while True:
+        header("DOMAIN WEB / TLS AUTOMATION")
+        print(" 1. Create Nginx HTTP WebSocket reverse proxy (manual upstream)")
+        print(" 2. Request / install Let's Encrypt TLS (existing site)")
+        print(" 3. Link an existing VLESS / VMess / Trojan WS inbound")
+        print(" 4. Back")
+        choice = input("\nSelect: ").strip()
+        if choice == "4":
+            return
+        if choice == "1":
+            nginx_domain_setup()
+        elif choice == "2":
+            nginx_domain_issue_tls()
+        elif choice == "3":
+            nginx_link_protocol_inbound()
+        else:
+            fail("Choose one of the listed options.")
+
+def domain_menu():
+    services = ("ssh-ws", "vless", "vmess", "trojan", "shadowsocks", "web-reverse")
+    while True:
+        cfg = load_domain_config()
+        header("MULTI-DOMAIN MANAGEMENT")
+        print(f" Primary domain: {cfg['primary'] or 'Not configured'}")
+        print(f" Registered domains: {', '.join(cfg['domains']) or 'None'}")
+        line()
+        print(" 1. Add a domain and make it primary")
+        print(" 2. Add an additional domain")
+        print(" 3. Switch primary domain")
+        print(" 4. Remove a domain")
+        print(" 5. Assign a domain to a service")
+        print(" 6. Check public DNS resolution")
+        print(" 7. Cloudflare API and DNS management")
+        print(" 8. Nginx WebSocket / TLS automation")
+        print("\n 0. Back")
+        choice = input("\nSelect: ").strip()
+        if choice == "0":
+            return
+        if choice == "7":
+            cloudflare_dns_menu()
+            continue
+        if choice == "8":
+            nginx_domain_menu()
+            continue
+        if choice in ("1", "2"):
+            name = _valid_domain_name(input("Domain (e.g. example.com): "))
+            if not name:
+                fail("Invalid domain name.")
+                continue
+            if name not in cfg["domains"]:
+                cfg["domains"].append(name)
+            if choice == "1" or not cfg["primary"]:
+                cfg["primary"] = name
+            if save_domain_config(cfg):
+                print(f"{GREEN}Saved {name}. DNS, Nginx and SSL are not changed by this action.{RESET}")
+                pause()
+        elif choice in ("3", "4"):
+            if not cfg["domains"]:
+                fail("Add a domain first.")
+                continue
+            for i, name in enumerate(cfg["domains"], 1):
+                print(f" {i}. {name}" + (" (primary)" if name == cfg["primary"] else ""))
+            pick = input("Select domain number: ").strip()
+            if not pick.isdigit() or not 1 <= int(pick) <= len(cfg["domains"]):
+                fail("Invalid selection.")
+                continue
+            name = cfg["domains"][int(pick) - 1]
+            if choice == "3":
+                cfg["primary"] = name
+            else:
+                if not confirm(f"Remove {name} from the local domain registry?"):
+                    continue
+                cfg["domains"].remove(name)
+                if cfg["primary"] == name:
+                    cfg["primary"] = cfg["domains"][0] if cfg["domains"] else ""
+                cfg["services"] = {k: v for k, v in cfg["services"].items() if v != name}
+            if save_domain_config(cfg):
+                print(f"{GREEN}Domain registry updated.{RESET}")
+                pause()
+        elif choice == "5":
+            if not cfg["domains"]:
+                fail("Add a domain first.")
+                continue
+            for i, service in enumerate(services, 1):
+                print(f" {i}. {service}")
+            raw = input("Select service number: ").strip()
+            if not raw.isdigit() or not 1 <= int(raw) <= len(services):
+                fail("Invalid service.")
+                continue
+            service = services[int(raw) - 1]
+            for i, name in enumerate(cfg["domains"], 1):
+                print(f" {i}. {name}")
+            raw = input("Assign domain number: ").strip()
+            if not raw.isdigit() or not 1 <= int(raw) <= len(cfg["domains"]):
+                fail("Invalid domain.")
+                continue
+            cfg["services"][service] = cfg["domains"][int(raw) - 1]
+            if save_domain_config(cfg):
+                print(f"{GREEN}Assigned {cfg['services'][service]} to {service}.{RESET}")
+                pause()
+        elif choice == "6":
+            if not cfg["domains"]:
+                fail("Add a domain first.")
+                continue
+            server_ip = public_ip() or "Not detected"
+            print(f" VPS public IP: {server_ip}")
+            for name in cfg["domains"]:
+                ips = _domain_dns_records(name)
+                print(f" {name}: {', '.join(ips) if ips else 'No DNS answer'}")
+                if server_ip != "Not detected" and server_ip in ips:
+                    print(f"   {GREEN}Resolves to this VPS IP{RESET}")
+                elif ips:
+                    print(f"   {YELLOW}Resolves, but does not match this VPS IP (or DNS proxy is enabled){RESET}")
+            print(f"\n{DIM}Read-only DNS check. This does not edit Cloudflare, Nginx or certificates.{RESET}")
+            pause()
+        else:
+            print(YELLOW + "Choose one of the listed options." + RESET)
+            pause()
+
+
+
 def dns_menu():
     while True:
         header("DNS MANAGEMENT & DIAGNOSTICS")
@@ -4571,6 +5540,7 @@ def account_report():
 
 # ───────────────────────────── menus ─────────────────────────────
 DIRECTORY = [
+    ("Manage personal domains", domain_menu),
     ("Create SSH account", ssh_create),
     ("Reset SSH password", ssh_reset),
     ("Create VLESS account", lambda: proxy_create("vless")),
@@ -4634,6 +5604,7 @@ def more_actions_menu():
         ]),
         ("5", "Diagnostics & Troubleshooting", [
             ("Service and port diagnostics (ss -tulnp)", ports_diag),
+            ("Domain management", domain_menu),
             ("DNS diagnostics", dns_menu),
             ("Log inspection", log_inspection),
             ("Health check (--check)", lambda: (header("HEALTH CHECK"), health_check(), pause())),
@@ -4673,7 +5644,7 @@ def more_actions_menu():
         for key, title, _ in sections:
             print(f" [{CYAN}{key:>2}{RESET}] {title}")
         line()
-        choice = input("VELTRIX / MORE > ").strip()
+        choice = input("MISTAH NEYMAR / MORE > ").strip()
         selected = next((s for s in sections if s[0] == choice), None)
         if not selected:
             print(YELLOW + "Choose one of the listed options." + RESET)
@@ -4698,10 +5669,11 @@ LETTER_MODULES = [
     ("I", "Backup & Recovery"), ("J", "Task Manager & Core Installation"),
     ("K", "Unified Account Reports"), ("L", "Diagnostics & Troubleshooting"),
     ("M", "Universal Action Directory"), ("N", "Administrator & Permissions"),
-    ("S", "Security Center"), ("W", "Server Welcome Message"), ("X", "Exit"),
+    ("P", "Domain Management"), ("S", "Security Center"), ("W", "Server Welcome Message"), ("X", "Exit"),
 ]
 LETTER_ACTIONS = {
     "B": core_menu,
+    "P": domain_menu,
     "C": account_menu,
     "D": core_menu,
     "E": traffic_menu,
@@ -4716,6 +5688,7 @@ LETTER_ACTIONS = {
     "N": admin_accounts,
     "S": firewall_overview,
     "W": server_message_menu,
+    "P": domain_menu,
 }
 
 
@@ -4726,7 +5699,7 @@ def main_menu():
             print(f" {CYAN}{key}{RESET}  {name}")
         line()
         print(" Tip: use the letter shown beside a module.")
-        choice = input("\nVELTRIX > ").strip().upper()
+        choice = input("\nMISTAH NEYMAR > ").strip().upper()
         if choice in ("A", "DASHBOARD"):
             return None
         if choice == "X":
@@ -4861,7 +5834,7 @@ def main():
     try:
         while True:
             dashboard()
-            choice = input("\nVELTRIX > ").strip().upper()
+            choice = input("\nMISTAH NEYMAR > ").strip().upper()
             if choice in ("", "R", "A", "DASHBOARD"):
                 continue
             if choice == "X":

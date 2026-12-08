@@ -1,0 +1,19 @@
+name: Validate MISTAH NEYMAR
+
+on:
+  push:
+    branches: [main, "feature/**"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  syntax:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Python syntax
+        run: python3 -m py_compile MISTAH_NEYMAR_SUPER_SCRIPT.py
+      - name: Installer shell syntax
+        run: bash -n install.sh
+      - name: Offline unit tests
+        run: python3 -m unittest discover -s tests -v
