@@ -2707,13 +2707,40 @@ def _choose_inbound(proto):
     return core, ibs[pick - 1]
 
 
+def _domain_tls_ready(domain):
+    """Return True only when this domain has an enabled Nginx TLS site and cert files."""
+    available, enabled = _nginx_domain_paths(domain)
+    if not os.path.isfile(available) or not os.path.islink(enabled):
+        return False
+    config = read_text(available)
+    cert = f"/etc/letsencrypt/live/{domain}/fullchain.pem"
+    key = f"/etc/letsencrypt/live/{domain}/privkey.pem"
+    return cert in config and key in config and os.path.isfile(cert) and os.path.isfile(key)
+
+
 def _client_share_info(name, rec, ib_det):
     proto = rec["proto"]
     host = ib_det.get("sni") or ib_det.get("ws_host") or server_host()
     port = ib_det["port"]
     net = ib_det["network"]
     sec = ib_det["security"]
-    remark = urllib.parse.quote(f"VELTRIX-{name}")
+
+    # A linked loopback WS inbound is advertised through its public HTTPS domain
+    # only after the Nginx site and Let's Encrypt certificate are actually present.
+    service_key = f"{proto}:{ib_det.get('tag', '')}"
+    domain_cfg = load_domain_config()
+    linked_domain = domain_cfg.get("services", {}).get(service_key)
+    if (net == "ws" and sec == "none" and linked_domain
+            and linked_domain in domain_cfg.get("domains", [])
+            and _domain_tls_ready(linked_domain)):
+        host, port, sec = linked_domain, 443, "tls"
+        public_ws_host = linked_domain
+        public_sni = linked_domain
+    else:
+        public_ws_host = ib_det.get("ws_host") or ""
+        public_sni = ib_det.get("sni") or (host if sec == "tls" else "")
+
+    remark = urllib.parse.quote(f"MISTAH-NEYMAR-{name}")
 
     if proto == "vless":
         params = {"type": net, "security": sec, "encryption": "none"}
@@ -2761,7 +2788,7 @@ def _client_share_info(name, rec, ib_det):
     if proto == "vmess":
         vmess_obj = {
             "v": "2",
-            "ps": f"VELTRIX-{name}",
+            "ps": f"MISTAH-NEYMAR-{name}",
             "add": host,
             "port": str(port),
             "id": rec["uuid"],
