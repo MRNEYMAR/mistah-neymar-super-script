@@ -53,3 +53,10 @@ bash -n install.sh
 ```
 
 The installer downloads the application from the repository's `main` branch. Merge reviewed changes to `main` before using the standard installation command.
+
+
+### Domain extension and registry compatibility
+
+The domain registry does **not** use a hardcoded allowlist of extensions. It validates DNS hostname syntax and therefore accepts common and newer generic suffixes such as `.com`, `.net`, `.org`, `.site`, `.online`, and multi-label country-code suffixes such as `.co.uk`. New domains can be added to the registry without a software update, provided the name is syntactically valid.
+
+Adding a domain to the local registry does not register or purchase it. The user must own/control the domain and configure its authoritative DNS (for example, Cloudflare) to point to the VPS before live services, Nginx virtual hosts, or TLS certificates can use it.
