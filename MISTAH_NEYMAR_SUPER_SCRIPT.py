@@ -1488,7 +1488,7 @@ MENU_ITEMS = [
     ("4", "DNS Management & Diagnostics"), ("5", "Core Server & Transport Management (Xray/VMess/SS)"),
     ("6", "Service Control"), ("7", "SSL Certificate Management"),
     ("8", "Traffic & Quota Management"), ("9", "Expiry & Subscription Management"),
-    ("10", "Task Manager & Cron Automation"), ("11", "Backup"), ("12", "Restore"),
+    ("10", "Task Manager & Cron Automation"), ("11", "Backup"), ("12", "Restore"), ("13", "Database Management (MariaDB)"),
     ("D", "Domain Management"), ("W", "Server Welcome Message"), ("M", "MORE ACTIONS"), ("X", "Exit"),
 ]
 
@@ -3969,6 +3969,117 @@ def sshd_config_ok():
     return rc == 0, err
 
 
+def database_menu():
+    """Install and administer a local MariaDB instance without exposing root credentials."""
+    while True:
+        header("DATABASE MANAGEMENT — MARIADB")
+        unit, state = first_unit(("mariadb", "mysql"))
+        client = shutil.which("mariadb") or shutil.which("mysql")
+        print(f" Client:         {client or 'not installed'}")
+        print(f" Service:        {unit} ({state})")
+        if client and state == "active":
+            rc, out, err = run([client, "--protocol=socket", "-N", "-e", "SELECT VERSION();"], timeout=10)
+            print(f" Server version: {out.splitlines()[0] if rc == 0 and out else (err or 'unavailable')}")
+        line()
+        print(" 1. Install MariaDB server and client")
+        print(" 2. Start and enable MariaDB at boot")
+        print(" 3. Show databases")
+        print(" 4. Create database + least-scope local user")
+        print("\\n 0. Back")
+        choice = input("\\nSelect: ").strip()
+        if choice == "0":
+            return
+        if choice == "1":
+            if not need_root():
+                continue
+            if DRY_RUN:
+                act(["apt-get", "install", "-y", "mariadb-server", "mariadb-client"])
+                dry_banner(["Simulated MariaDB installation"])
+                pause()
+                continue
+            rc, out, err = run(["apt-get", "update"], timeout=180)
+            if rc != 0:
+                fail(f"apt-get update failed: {err or out}")
+                continue
+            ok, msg = act(["apt-get", "install", "-y", "mariadb-server", "mariadb-client"], timeout=600)
+            if not ok:
+                fail(f"MariaDB installation failed: {msg}")
+                continue
+            _unit_cache.clear()
+            unit, state = first_unit(("mariadb", "mysql"))
+            if unit:
+                started, start_msg = act(["systemctl", "enable", "--now", unit + ".service"], timeout=60)
+                _unit_cache.pop(unit, None)
+                if not started or unit_state(unit) != "active":
+                    fail(f"MariaDB packages installed, but service did not become active: {start_msg}")
+                    continue
+            audit("database-install", "mariadb")
+            print(f"{GREEN}MariaDB installed and service is active.{RESET}")
+            pause()
+        elif choice == "2":
+            if not need_root():
+                continue
+            if not client or not unit:
+                fail("MariaDB is not installed. Choose option 1 first.")
+                continue
+            if DRY_RUN:
+                act(["systemctl", "enable", "--now", unit + ".service"])
+                dry_banner([f"Simulated enable/start {unit}.service"])
+                pause()
+                continue
+            ok, msg = act(["systemctl", "enable", "--now", unit + ".service"], timeout=60)
+            _unit_cache.pop(unit, None)
+            print(f"{GREEN}MariaDB service is active and enabled at boot.{RESET}" if ok and unit_state(unit) == "active"
+                  else f"{RED}Could not activate MariaDB: {msg}{RESET}")
+            pause()
+        elif choice == "3":
+            if not client or state != "active":
+                fail("MariaDB client/service is not ready.")
+                continue
+            rc, out, err = run([client, "--protocol=socket", "-N", "-e", "SHOW DATABASES;"], timeout=15)
+            print(out if rc == 0 else f"Database query failed: {err or out}")
+            pause()
+        elif choice == "4":
+            if not need_root():
+                continue
+            if not client or state != "active":
+                fail("Install and start MariaDB first.")
+                continue
+            dbname = input("New database name (letters, digits, underscore; starts with a letter): ").strip()
+            username = input("New local database username: ").strip()
+            ident = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,47}\\Z")
+            if not ident.fullmatch(dbname) or not ident.fullmatch(username):
+                fail("Invalid database/user name. Use 1-48 letters, digits or underscores; first character must be a letter.")
+                continue
+            if not confirm(f"Create database '{dbname}' and a localhost-only user '{username}' with privileges only on that database?"):
+                continue
+            password = secrets.token_urlsafe(24)
+            sql = (
+                f"CREATE DATABASE IF NOT EXISTS `{dbname}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;\\n"
+                f"CREATE USER IF NOT EXISTS '{username}'@'localhost' IDENTIFIED BY '{password}';\\n"
+                f"ALTER USER '{username}'@'localhost' IDENTIFIED BY '{password}';\\n"
+                f"GRANT ALL PRIVILEGES ON `{dbname}`.* TO '{username}'@'localhost';\\n"
+                "FLUSH PRIVILEGES;\\n"
+            )
+            if DRY_RUN:
+                print(f"{DIM}[dry-run SQL] create database {dbname}; create localhost user {username}; grant only {dbname}.*{RESET}")
+                dry_banner(["No database or credentials were created"])
+                pause()
+                continue
+            rc, out, err = run([client, "--protocol=socket", "-uroot"], timeout=30, input_text=sql)
+            if rc != 0:
+                fail(f"Database/user creation failed: {err or out}")
+                continue
+            audit("database-create", f"database={dbname} user={username} host=localhost")
+            print(f"\\n{GREEN}Database and restricted local user created.{RESET}")
+            print(f" Database: {dbname}\\n Username: {username}\\n Host: localhost\\n Password: {password}")
+            print(f"{YELLOW}Save this password now. It is shown once and is not stored by this script.{RESET}")
+            pause()
+        else:
+            print(f"{YELLOW}Choose 0, 1, 2, 3 or 4.{RESET}")
+            pause()
+
+
 def service_control():
     while True:
         header("SERVICE CONTROL")
@@ -5649,6 +5760,7 @@ def more_actions_menu():
         ("8", "Service Information & Control", [
             ("Service health overview", service_health),
             ("Service control (start/stop/restart)", service_control),
+            ("Database management (MariaDB)", database_menu),
         ]),
         ("9", "Backup & Recovery", [
             ("Create configuration backup", backup_create_ui),
@@ -5751,6 +5863,7 @@ DASH_ACTIONS = {
     "10": task_manager_menu,
     "11": backup_create_ui,
     "12": restore_ui,
+    "13": database_menu,
     "D": domain_menu,
     "W": server_message_menu,
 }
@@ -5781,6 +5894,7 @@ def health_check():
         ("openssl", "self-signed TLS certificates"),
         ("certbot", "Let's Encrypt TLS certificates"),
         ("qrencode", "terminal QR code generation"),
+        ("mariadb", "MariaDB database client/server"),
     )
     for tool, why in optional:
         row("OK" if shutil.which(tool) else "WARN", f"{tool} ({why})" + ("" if shutil.which(tool) else " - not installed"))
