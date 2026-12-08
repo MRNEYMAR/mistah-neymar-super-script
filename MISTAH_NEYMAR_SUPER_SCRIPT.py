@@ -3486,8 +3486,10 @@ def provision_inbound_wizard(default_proto=None):
             if ws_host:
                 ws_cfg["host"] = ws_host
             stream["wsSettings"] = ws_cfg
-            if sec == "none" and confirm("Bind WS inbound to 127.0.0.1 only (for Nginx/Caddy reverse proxy)?"):
-                listen_ip = "127.0.0.1"
+            if sec == "none":
+                print("\\n Plain WebSocket is safest behind a local reverse proxy.")
+                if confirm("Bind this inbound to 127.0.0.1 and prepare it for a domain + Nginx + HTTPS?"):
+                    listen_ip = "127.0.0.1"
 
         if sec == "tls":
             cp, kp, sni = _pick_tls_cert()
@@ -3527,6 +3529,11 @@ def provision_inbound_wizard(default_proto=None):
     if ib.get("listen") == "127.0.0.1" and net == "ws":
         print(f"\n {BOLD}Nginx Reverse Proxy Snippet (proxy port 443 -> 127.0.0.1:{port}):{RESET}")
         print(f"{DIM} location {ws_path} {{\n   proxy_redirect off;\n   proxy_pass http://127.0.0.1:{port};\n   proxy_http_version 1.1;\n   proxy_set_header Upgrade $http_upgrade;\n   proxy_set_header Connection \"upgrade\";\n   proxy_set_header Host $host;\n }}{RESET}")
+        domains = load_domain_config()
+        if domains.get("domains") and confirm("Continue with domain selection and automatic Nginx reverse-proxy setup now?"):
+            nginx_link_protocol_inbound()
+        elif not domains.get("domains"):
+            print(f"{YELLOW}No domain is registered yet. Add one in Domain Management, then use the protocol-to-domain linker.{RESET}")
     pause()
     return tag
 
