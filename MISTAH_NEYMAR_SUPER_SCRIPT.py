@@ -61,7 +61,7 @@ try:
 except ImportError:
     sys.exit("MISTAH NEYMAR SUPER SCRIPT needs Linux (a VPS or Termux with proot).")
 
-VERSION = "3.0-dev"
+VERSION = "3.0"
 HOME_DIR = os.environ.get("VELTRIX_HOME", "/etc/veltrix")
 BACKUP_DIR = os.environ.get("VELTRIX_BACKUPS", "/var/backups/veltrix")
 CERT_DIR = os.path.join(HOME_DIR, "certs")
