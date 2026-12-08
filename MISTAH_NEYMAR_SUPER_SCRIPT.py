@@ -2748,10 +2748,10 @@ def _client_share_info(name, rec, ib_det):
             params["flow"] = rec["flow"]
         if net == "ws":
             params["path"] = ib_det["ws_path"] or "/"
-            if ib_det["ws_host"]:
-                params["host"] = ib_det["ws_host"]
+            if public_ws_host:
+                params["host"] = public_ws_host
         if sec == "tls":
-            params["sni"] = ib_det["sni"] or host
+            params["sni"] = public_sni or host
         uri = f"vless://{rec['uuid']}@{host}:{port}?{urllib.parse.urlencode(params)}#{remark}"
         return uri, {
             "protocol": "vless",
@@ -2762,16 +2762,17 @@ def _client_share_info(name, rec, ib_det):
             "security": sec,
             "path": ib_det["ws_path"] if net == "ws" else None,
             "sni": params.get("sni"),
+            "domain": linked_domain if linked_domain and host == linked_domain else None,
         }
 
     if proto == "trojan":
         params = {"type": net, "security": sec}
         if net == "ws":
             params["path"] = ib_det["ws_path"] or "/"
-            if ib_det["ws_host"]:
-                params["host"] = ib_det["ws_host"]
+            if public_ws_host:
+                params["host"] = public_ws_host
         if sec == "tls":
-            params["sni"] = ib_det["sni"] or host
+            params["sni"] = public_sni or host
         pw_enc = urllib.parse.quote(rec["password"], safe="")
         uri = f"trojan://{pw_enc}@{host}:{port}?{urllib.parse.urlencode(params)}#{remark}"
         return uri, {
@@ -2783,6 +2784,7 @@ def _client_share_info(name, rec, ib_det):
             "security": sec,
             "path": ib_det["ws_path"] if net == "ws" else None,
             "sni": params.get("sni"),
+            "domain": linked_domain if linked_domain and host == linked_domain else None,
         }
 
     if proto == "vmess":
@@ -2796,10 +2798,10 @@ def _client_share_info(name, rec, ib_det):
             "scy": "auto",
             "net": net,
             "type": "none",
-            "host": ib_det["ws_host"] or (ib_det["sni"] if sec == "tls" else ""),
+            "host": public_ws_host or (public_sni if sec == "tls" else ""),
             "path": ib_det["ws_path"] if net == "ws" else "",
             "tls": "tls" if sec == "tls" else "",
-            "sni": ib_det["sni"] or (host if sec == "tls" else ""),
+            "sni": public_sni,
         }
         b64 = base64.b64encode(json.dumps(vmess_obj, separators=(",", ":")).encode()).decode()
         return f"vmess://{b64}", vmess_obj
