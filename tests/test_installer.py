@@ -23,6 +23,11 @@ class InstallerContractTests(unittest.TestCase):
     def test_installer_includes_unzip_for_official_xray_installer(self):
         self.assertRegex(INSTALLER, r"apt-get install[\s\S]*?openssl unzip qrencode")
 
+    def test_launcher_escalates_before_reading_root_only_application(self):
+        self.assertLess(INSTALLER.index('exec sudo "$0" "$@"'),
+                        INSTALLER.index('if [[ ! -r "$APP" ]]'))
+        self.assertIn('install -o root -g root -m 0750', INSTALLER)
+
     def test_installer_does_not_delete_persistent_application_data(self):
         self.assertIn('DATA_DIR="/etc/veltrix"', INSTALLER)
         self.assertIn('BACKUP_DIR="/var/backups/veltrix"', INSTALLER)
