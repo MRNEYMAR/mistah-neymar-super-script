@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-MISTAH NEYMAR SUPER SCRIPT — Ultimate VPS Control Center  (build 2.1, Targeted Corrections + Message Editor)
+MISTAH NEYMAR SUPER SCRIPT — VPS Control Center (v3.0 development)
 
 Genuine server-changing modules in this build:
   * Dashboard (live system, network, vnStat, real per-protocol port/config verification)
@@ -46,6 +46,7 @@ import tarfile
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import uuid as uuid_lib
@@ -5225,7 +5226,7 @@ LETTER_ACTIONS = {
     "N": admin_accounts,
     "S": firewall_overview,
     "W": server_message_menu,
-    "D": domain_menu,
+    "P": domain_menu,
 }
 
 
@@ -5371,7 +5372,7 @@ def main():
     try:
         while True:
             dashboard()
-            choice = input("\nVELTRIX > ").strip().upper()
+            choice = input("\nMISTAH NEYMAR > ").strip().upper()
             if choice in ("", "R", "A", "DASHBOARD"):
                 continue
             if choice == "X":
