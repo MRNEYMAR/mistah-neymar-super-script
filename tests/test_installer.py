@@ -21,7 +21,7 @@ class InstallerContractTests(unittest.TestCase):
         self.assertIn('restoring the previous application file', INSTALLER)
 
     def test_installer_includes_unzip_for_official_xray_installer(self):
-        self.assertRegex(INSTALLER, r"apt-get install[\\s\\S]*?openssl unzip qrencode")
+        self.assertRegex(INSTALLER, r"apt-get install[\s\S]*?openssl unzip qrencode")
 
     def test_installer_does_not_delete_persistent_application_data(self):
         self.assertIn('DATA_DIR="/etc/veltrix"', INSTALLER)
