@@ -67,15 +67,23 @@ class ClientLinkTests(unittest.TestCase):
         self.assertEqual(payload["path"], "/tunnel")
         self.assertEqual(data["sni"], "example.online")
 
-    def test_unverified_tls_falls_back_to_actual_inbound(self):
+    def test_unverified_domain_tls_does_not_emit_a_client_link(self):
         rec = {"proto": "vless", "uuid": "00000000-0000-4000-8000-000000000001"}
         with mock.patch.object(APP, "load_domain_config", return_value=self.domain_cfg), \
              mock.patch.object(APP, "_domain_tls_ready", return_value=False), \
              mock.patch.object(APP, "server_host", return_value="origin.example"):
             uri, data = APP._client_share_info("alice", rec, self.inbound)
-        self.assertIn("origin.example:12000", uri)
-        self.assertIn("security=none", uri)
-        self.assertIsNone(data["domain"])
+        self.assertEqual(uri, "")
+        self.assertIn("HTTPS site/certificate is not ready", data["error"])
+
+    def test_unlinked_loopback_inbound_does_not_emit_a_client_link(self):
+        rec = {"proto": "vless", "uuid": "00000000-0000-4000-8000-000000000001"}
+        inbound = dict(self.inbound, listen="127.0.0.1")
+        with mock.patch.object(APP, "load_domain_config", return_value={"domains": [], "services": {}}), \
+             mock.patch.object(APP, "server_host", return_value="origin.example"):
+            uri, data = APP._client_share_info("alice", rec, inbound)
+        self.assertEqual(uri, "")
+        self.assertIn("listens only on loopback", data["error"])
 
 
 if __name__ == "__main__":
