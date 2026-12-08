@@ -60,3 +60,28 @@ The installer downloads the application from the repository's `main` branch. Mer
 The domain registry does **not** use a hardcoded allowlist of extensions. It validates DNS hostname syntax and therefore accepts common and newer generic suffixes such as `.com`, `.net`, `.org`, `.site`, `.online`, and multi-label country-code suffixes such as `.co.uk`. New domains can be added to the registry without a software update, provided the name is syntactically valid.
 
 Adding a domain to the local registry does not register or purchase it. The user must own/control the domain and configure its authoritative DNS (for example, Cloudflare) to point to the VPS before live services, Nginx virtual hosts, or TLS certificates can use it.
+
+
+## Cloudflare DNS integration (v3.0 development)
+
+The multi-domain manager includes an optional Cloudflare DNS editor. It can verify the configured token, list accessible zones, list DNS records, and create, update, or delete supported records (A, AAAA, CNAME, TXT, MX, NS, and CAA). Each write operation displays a preview and requires interactive confirmation.
+
+### API token setup
+
+Create a Cloudflare API token in the Cloudflare dashboard. Use the least privilege required:
+
+- Zone / DNS / Edit
+- Zone / Zone / Read (needed to list zones)
+- Restrict Zone Resources to the specific zone(s) that MISTAH NEYMAR should manage.
+
+The token is entered through a hidden prompt and stored locally in the existing application data directory as `cloudflare_api_token` with file mode `0600`. It is not part of the repository, backups, or audit messages by design. Run the panel with root privileges to save or remove the token. Revoke the token from Cloudflare if it is compromised or no longer needed.
+
+### Important boundaries
+
+- A domain must already be added to the Cloudflare account as a zone, and its nameservers/activation must be handled with the registrar. The script does not register domains or change registrar nameservers.
+- This integration changes Cloudflare DNS records only. It does not configure Nginx, certificates, Xray/V2Ray inbounds, firewall rules, or service listeners.
+- The token must have access to each zone. A zone-scoped token cannot list or manage zones outside its resource scope.
+- Review every preview carefully. Deleting a record is permanent; changing apex or mail-related records can interrupt a live domain.
+- Cloudflare's orange-cloud proxy is for supported HTTP(S)/WebSocket traffic and supported ports; it does not proxy arbitrary SSH or raw TCP/UDP protocol ports. Leave proxy disabled for records intended for direct non-HTTP services unless a separate Cloudflare product is configured.
+- API zone and DNS record listing is currently limited to the first page (50 zones / 100 records); larger accounts should be paginated in a later hardening pass.
+- The feature requires network access to `api.cloudflare.com`. No Cloudflare credentials are needed for syntax validation.
