@@ -5724,6 +5724,7 @@ DASH_ACTIONS = {
     "10": task_manager_menu,
     "11": backup_create_ui,
     "12": restore_ui,
+    "D": domain_menu,
     "W": server_message_menu,
 }
 
@@ -5847,7 +5848,7 @@ def main():
             elif choice in DASH_ACTIONS:
                 DASH_ACTIONS[choice]()
             else:
-                print(YELLOW + "Choose a number, W, M, O, R or X." + RESET)
+                print(YELLOW + "Choose a number, D, W, M, O, R or X." + RESET)
                 pause()
     except (KeyboardInterrupt, EOFError):
         pass
