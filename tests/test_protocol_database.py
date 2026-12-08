@@ -12,7 +12,7 @@ class ProtocolAndDatabaseModuleTests(unittest.TestCase):
             self.assertIn(proto, SOURCE)
 
     def test_protocol_wizard_supports_websocket_transport(self):
-        self.assertIn('"WebSocket (WS)"', SOURCE)
+        self.assertIn("WebSocket (WS)", SOURCE)
         self.assertIn('"ws_path"', SOURCE)
 
     def test_proxy_share_links_are_not_claimed_when_endpoint_is_not_ready(self):
