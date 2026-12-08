@@ -11,6 +11,11 @@ APP = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(APP)
 
 
+class DashboardNavigationTests(unittest.TestCase):
+    def test_domain_management_shortcut_is_connected(self):
+        self.assertIs(APP.DASH_ACTIONS.get("D"), APP.domain_menu)
+
+
 class DomainValidationTests(unittest.TestCase):
     def test_accepts_online_and_country_code_domains(self):
         self.assertEqual(APP._valid_domain_name("VincentOdhiambo.Online"), "vincentodhiambo.online")
