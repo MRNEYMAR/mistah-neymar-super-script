@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 # MISTAH NEYMAR SUPER SCRIPT installer
-# Supported targets: Ubuntu and Debian (systemd-based VPS).
+# Primary target: Ubuntu 24.04 LTS. Debian 12+ is supported on a best-effort basis (systemd VPS).
 
 APP_NAME="MISTAH NEYMAR SUPER SCRIPT"
 APP_VERSION="3.0-dev"
@@ -11,13 +11,13 @@ APP_FILE="MISTAH_NEYMAR_SUPER_SCRIPT.py"
 BIN_FILE="/usr/local/bin/mistah-neymar"
 REPO_URL="https://raw.githubusercontent.com/MRNEYMAR/mistah-neymar-super-script"
 REPO_REF="${MISTAH_NEYMAR_REF:-main}"
-[[ "$REPO_REF" =~ ^[A-Za-z0-9._/-]+$ && "$REPO_REF" != *".."* ]] || die "Invalid MISTAH_NEYMAR_REF value."
 
 RED='\033[0;31m'; GREEN='\033[0;32m'; BLUE='\033[0;34m'; YELLOW='\033[0;33m'; RESET='\033[0m'
 info(){ echo -e "${BLUE}[MISTAH NEYMAR]${RESET} $*"; }
 ok(){ echo -e "${GREEN}[ OK ]${RESET} $*"; }
 warn(){ echo -e "${YELLOW}[WARN]${RESET} $*"; }
 die(){ echo -e "${RED}[ERROR]${RESET} $*" >&2; exit 1; }
+[[ "$REPO_REF" =~ ^[A-Za-z0-9._/-]+$ && "$REPO_REF" != *".."* ]] || die "Invalid MISTAH_NEYMAR_REF value."
 
 trap 'rc=$?; echo -e "${RED}[ERROR] Installer stopped at line ${LINENO} (exit ${rc}).${RESET}" >&2; exit "$rc"' ERR
 
@@ -31,7 +31,7 @@ command -v apt-get >/dev/null 2>&1 || die "This installer supports Ubuntu/Debian
 [[ -r /etc/os-release ]] || die "Cannot identify this Linux distribution."
 # shellcheck disable=SC1091
 . /etc/os-release
-case "${ID:-}" in ubuntu|debian) ;; *) die "Unsupported distribution: ${ID:-unknown}. Ubuntu or Debian is required." ;; esac
+case "${ID:-}" in\n  ubuntu)\n    [[ "${VERSION_ID:-}" == "24.04" ]] || warn "Ubuntu ${VERSION_ID:-unknown} detected; Ubuntu 24.04 LTS is the primary tested target."\n    ;;\n  debian)\n    warn "Debian is supported on a best-effort basis; Ubuntu 24.04 LTS is recommended."\n    ;;\n  *) die "Unsupported distribution: ${ID:-unknown}. Ubuntu 24.04 LTS or Debian is required." ;;\nesac\n[[ -d /run/systemd/system ]] || warn "systemd is not running; automatic service activation may not work."
 
 info "Checking system and package manager..."
 command -v systemctl >/dev/null 2>&1 || warn "systemctl is not currently in PATH; this VPS may not use systemd."
@@ -43,7 +43,7 @@ apt-get update
 info "Installing required system tools and supported optional utilities..."
 apt-get install -y --no-install-recommends \
   python3 curl ca-certificates passwd procps iproute2 systemd cron \
-  iptables ufw vnstat openssl qrencode
+  iptables ufw vnstat openssl qrencode nginx certbot python3-certbot-nginx
 
 command -v python3 >/dev/null 2>&1 || die "Python 3 installation failed."
 PY_VERSION="$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
@@ -101,7 +101,7 @@ chmod 0755 "$BIN_FILE"
 # Ensure the traffic database service is enabled where systemd is available.
 if command -v systemctl >/dev/null 2>&1; then
   systemctl enable --now vnstat 2>/dev/null || warn "Could not enable vnStat automatically; it can be started manually."
-  systemctl enable --now cron 2>/dev/null || warn "Could not enable cron automatically; scheduled tasks may need manual activation."
+  systemctl enable --now cron 2>/dev/null || warn "Could not enable cron automatically; scheduled tasks may need manual activation."\n  systemctl enable --now nginx 2>/dev/null || warn "Could not enable Nginx automatically; domain reverse-proxy features will need Nginx started manually."
 fi
 
 info "Running the application's built-in installation health check..."
@@ -121,7 +121,7 @@ echo '============================================================'
 echo -e "${GREEN}MISTAH NEYMAR SUPER SCRIPT INSTALLATION COMPLETED${RESET}"
 echo "Application : ${INSTALL_DIR}/${APP_FILE}"
 echo "Command     : mistah-neymar"
-echo "Version     : ${APP_VERSION}"
+echo "Version     : ${APP_VERSION}"\necho "Git ref     : ${REPO_REF}"\necho "Platform    : ${PRETTY_NAME:-${ID:-Linux}}"
 echo '============================================================'
 echo "Start the dashboard with: sudo mistah-neymar"
 echo "Run diagnostics with:     sudo mistah-neymar --check"
