@@ -3985,8 +3985,8 @@ def database_menu():
         print(" 2. Start and enable MariaDB at boot")
         print(" 3. Show databases")
         print(" 4. Create database + least-scope local user")
-        print("\\n 0. Back")
-        choice = input("\\nSelect: ").strip()
+        print("\n 0. Back")
+        choice = input("\nSelect: ").strip()
         if choice == "0":
             return
         if choice == "1":
@@ -4047,7 +4047,7 @@ def database_menu():
                 continue
             dbname = input("New database name (letters, digits, underscore; starts with a letter): ").strip()
             username = input("New local database username: ").strip()
-            ident = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,47}\\Z")
+            ident = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,47}\Z")
             if not ident.fullmatch(dbname) or not ident.fullmatch(username):
                 fail("Invalid database/user name. Use 1-48 letters, digits or underscores; first character must be a letter.")
                 continue
@@ -4055,11 +4055,11 @@ def database_menu():
                 continue
             password = secrets.token_urlsafe(24)
             sql = (
-                f"CREATE DATABASE IF NOT EXISTS `{dbname}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;\\n"
-                f"CREATE USER IF NOT EXISTS '{username}'@'localhost' IDENTIFIED BY '{password}';\\n"
-                f"ALTER USER '{username}'@'localhost' IDENTIFIED BY '{password}';\\n"
-                f"GRANT ALL PRIVILEGES ON `{dbname}`.* TO '{username}'@'localhost';\\n"
-                "FLUSH PRIVILEGES;\\n"
+                f"CREATE DATABASE IF NOT EXISTS `{dbname}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;\n"
+                f"CREATE USER IF NOT EXISTS '{username}'@'localhost' IDENTIFIED BY '{password}';\n"
+                f"ALTER USER '{username}'@'localhost' IDENTIFIED BY '{password}';\n"
+                f"GRANT ALL PRIVILEGES ON `{dbname}`.* TO '{username}'@'localhost';\n"
+                "FLUSH PRIVILEGES;\n"
             )
             if DRY_RUN:
                 print(f"{DIM}[dry-run SQL] create database {dbname}; create localhost user {username}; grant only {dbname}.*{RESET}")
@@ -4071,8 +4071,8 @@ def database_menu():
                 fail(f"Database/user creation failed: {err or out}")
                 continue
             audit("database-create", f"database={dbname} user={username} host=localhost")
-            print(f"\\n{GREEN}Database and restricted local user created.{RESET}")
-            print(f" Database: {dbname}\\n Username: {username}\\n Host: localhost\\n Password: {password}")
+            print(f"\n{GREEN}Database and restricted local user created.{RESET}")
+            print(f" Database: {dbname}\n Username: {username}\n Host: localhost\n Password: {password}")
             print(f"{YELLOW}Save this password now. It is shown once and is not stored by this script.{RESET}")
             pause()
         else:
