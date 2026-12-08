@@ -657,19 +657,24 @@ def state_color(state):
 
 
 def listening_ports():
-    """Return (set_of_listening_ports, ss_succeeded) via ss."""
+    """Return listening TCP/UDP ports and whether ss completed successfully."""
     ports = set()
     rc, out, _ = run(["ss", "-H", "-tuln"], timeout=5)
     if rc != 0:
         return ports, False
+    # Parse the local endpoint rather than assuming a fixed column layout.
+    # ss output varies across iproute2 versions and IPv4/IPv6 socket types.
     for row in out.splitlines():
         cols = row.split()
-        if len(cols) >= 5:
-            local = cols[4]
-            if ":" in local:
-                p = local.rsplit(":", 1)[-1]
-                if p.isdigit():
-                    ports.add(int(p))
+        if len(cols) < 5:
+            continue
+        local = cols[4].strip()
+        match = re.search(r":(\\d+)$", local)
+        if match:
+            try:
+                ports.add(int(match.group(1)))
+            except ValueError:
+                pass
     return ports, True
 
 
@@ -1204,10 +1209,12 @@ def protocol_runtime_status(core, cfg_ok, cfg, open_ports, ss_ok, reg):
         ssh_real = "Not installed"
     elif ssh_st != "active":
         ssh_real = "Stopped"
+    elif not ss_ok:
+        ssh_real = "Unknown (ss check failed)"
     elif ssh_listening:
         ssh_real = "Verified"
     else:
-        ssh_real = "Unavailable"
+        ssh_real = "Unavailable (port not listening)"
 
     n_ssh = len(ssh_accounts(reg))
     rows = [{
@@ -2078,6 +2085,14 @@ def ssh_port():
 
 
 def server_host():
+    # Prefer the explicitly assigned SSH hostname, then the configured primary
+    # domain. Fall back to the machine FQDN/public IP only when no domain exists.
+    domain_cfg = load_domain_config()
+    services = domain_cfg.get("services", {})
+    assigned = services.get("ssh") or services.get("ssh-ws")
+    domain = assigned or domain_cfg.get("primary")
+    if domain:
+        return domain
     v4, _ = local_ips()
     fqdn = socket.getfqdn()
     if "." in fqdn and not fqdn.endswith(".local"):
@@ -2085,18 +2100,30 @@ def server_host():
     return public_ip() or (v4[0] if v4 else "YOUR-SERVER-IP")
 
 
-def print_credentials(name, pw, expiry, quota_bytes=0):
+def print_credentials(name, pw, expiry, quota_bytes=0, created=None):
     host, port = server_host(), ssh_port()
     q_txt = human_bytes(quota_bytes) if quota_bytes > 0 else "Unlimited"
+    created = created or date.today().isoformat()
+    try:
+        remaining = (date.fromisoformat(expiry) - date.today()).days
+        remaining_text = f"{max(0, remaining)} day(s)"
+    except (TypeError, ValueError):
+        remaining_text = "Unknown"
     line()
     print(f" Host:      {host}")
     print(f" Port:      {port}")
     print(f" Username:  {name}")
     if pw:
-        print(f" Password:  {BOLD}{pw}{RESET}   (shown once — not stored in VELTRIX)")
+        print(f" Password:  {BOLD}{pw}{RESET}   (shown once — not stored)")
+    print(f" Created:   {created}")
     print(f" Expires:   {expiry}")
+    print(f" Remaining: {remaining_text}")
     print(f" Quota:     {q_txt}")
     print(f" Example:   ssh -N -D 1080 -p {port} {name}@{host}")
+    domain_cfg = load_domain_config()
+    if domain_cfg.get("primary"):
+        print(f" Domain:    {domain_cfg['primary']}")
+    print(" SSH-WebSocket: Not configured — use TCP SSH until the WS bridge is installed.")
     msg_cfg = load_message_config()
     if msg_cfg.get("enabled") and msg_cfg.get("message"):
         print(f" Welcome:   Configured (SSH mode: {msg_cfg.get('ssh_mode', 'motd')})")
@@ -2224,7 +2251,7 @@ def ssh_create():
     _ensure_ssh_iptables_chains(reg)
     audit("ssh-create", f"{name} expiry={expiry}")
     print(f"\n{GREEN}SSH Account created.{RESET}")
-    print_credentials(name, pw, expiry, quota_bytes)
+    print_credentials(name, pw, expiry, quota_bytes, date.today().isoformat())
     pause()
 
 
