@@ -4850,6 +4850,267 @@ def cloudflare_dns_menu():
                     print(f"{RED}DNS record was not deleted: {err}{RESET}")
                 pause()
 
+
+
+# ───────────────────────────── Domain Nginx / TLS integration ─────────────────────────────
+NGINX_AVAILABLE = "/etc/nginx/sites-available"
+NGINX_ENABLED = "/etc/nginx/sites-enabled"
+DOMAIN_WEBROOT = "/var/www/mistah-neymar-acme"
+
+
+def _nginx_domain_paths(domain):
+    safe = re.sub(r"[^a-z0-9.-]", "_", domain)
+    return (os.path.join(NGINX_AVAILABLE, safe + ".conf"),
+            os.path.join(NGINX_ENABLED, safe + ".conf"))
+
+
+def _nginx_test_reload():
+    if not shutil.which("nginx"):
+        return False, "Nginx is not installed."
+    rc, out, err = run(["nginx", "-t"], timeout=20)
+    if rc != 0:
+        return False, (err or out or "nginx -t failed")[:1000]
+    rc, out, err = run(["systemctl", "reload", "nginx"], timeout=30)
+    if rc != 0:
+        return False, (err or out or "Nginx reload failed")[:1000]
+    return True, out or "Nginx configuration validated and reloaded."
+
+
+def _domain_in_registry(domain):
+    cfg = load_domain_config()
+    return domain in cfg.get("domains", [])
+
+
+def _nginx_domain_template(domain, upstream_port, ws_path, tls=False):
+    challenge = (
+        "    location ^~ /.well-known/acme-challenge/ {\n"
+        f"        root {DOMAIN_WEBROOT};\n"
+        "        default_type text/plain;\n"
+        "        try_files $uri =404;\n"
+        "    }\n"
+    )
+    proxy = (
+        f"    location {ws_path} {{\n"
+        f"        proxy_pass http://127.0.0.1:{upstream_port};\n"
+        "        proxy_http_version 1.1;\n"
+        "        proxy_set_header Upgrade $http_upgrade;\n"
+        "        proxy_set_header Connection \"upgrade\";\n"
+        "        proxy_set_header Host $host;\n"
+        "        proxy_set_header X-Real-IP $remote_addr;\n"
+        "        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n"
+        "        proxy_set_header X-Forwarded-Proto $scheme;\n"
+        "        proxy_read_timeout 3600s;\n"
+        "    }\n"
+    )
+    if not tls:
+        return (
+            "server {\n"
+            "    listen 80;\n"
+            "    listen [::]:80;\n"
+            f"    server_name {domain};\n"
+            + challenge + proxy + "}\n"
+        )
+    return (
+        "server {\n"
+        "    listen 80;\n"
+        "    listen [::]:80;\n"
+        f"    server_name {domain};\n"
+        + challenge
+        + "    location / { return 301 https://$host$request_uri; }\n"
+        "}\n\n"
+        "server {\n"
+        "    listen 443 ssl;\n"
+        "    listen [::]:443 ssl;\n"
+        f"    server_name {domain};\n"
+        f"    ssl_certificate /etc/letsencrypt/live/{domain}/fullchain.pem;\n"
+        f"    ssl_certificate_key /etc/letsencrypt/live/{domain}/privkey.pem;\n"
+        "    ssl_protocols TLSv1.2 TLSv1.3;\n"
+        + proxy + "}\n"
+    )
+
+
+def nginx_domain_setup():
+    header("DOMAIN NGINX / WEBSOCKET SETUP")
+    if not need_root():
+        return
+    if not shutil.which("nginx"):
+        fail("Nginx is not installed. Install Nginx first, then retry.")
+        pause()
+        return
+    cfg = load_domain_config()
+    if not cfg.get("domains"):
+        fail("Add a domain to Multi-Domain Management first.")
+        pause()
+        return
+    print("Registered domains:")
+    for i, name in enumerate(cfg["domains"], 1):
+        print(f" {i}. {name}")
+    raw = input("Select domain number: ").strip()
+    if not raw.isdigit() or not 1 <= int(raw) <= len(cfg["domains"]):
+        fail("Invalid domain selection.")
+        pause()
+        return
+    domain = cfg["domains"][int(raw) - 1]
+    port = ask_int("Local upstream port (the service must listen on 127.0.0.1): ", 1, 1, 65535)
+    if port is None:
+        return
+    ws_path = input("WebSocket URL path [/ws]: ").strip() or "/ws"
+    if not ws_path.startswith("/") or any(ch.isspace() for ch in ws_path) or any(ch in ws_path for ch in "{};"):
+        fail("Use a URL path beginning with / and without spaces, braces or semicolons.")
+        pause()
+        return
+    ips = _domain_dns_records(domain)
+    server_ip = public_ip() or ""
+    print(f"\nDNS answers: {', '.join(ips) if ips else 'none detected'}")
+    if server_ip:
+        print(f"Detected VPS public IP: {server_ip}")
+    if not ips:
+        fail("The domain currently has no public DNS answer. Configure its DNS first.")
+        pause()
+        return
+    if server_ip and server_ip not in ips:
+        print(f"{YELLOW}DNS does not directly show this VPS IP. Cloudflare proxying can hide the origin IP, but verify the DNS target before continuing.{RESET}")
+        if not confirm("Continue despite the DNS mismatch?"):
+            return
+    available, enabled = _nginx_domain_paths(domain)
+    if os.path.lexists(available) or os.path.lexists(enabled):
+        fail(f"Nginx config already exists for {domain}; refusing to overwrite it: {available}")
+        pause()
+        return
+    print("\nPREVIEW — HTTP WebSocket reverse proxy")
+    print(f" Domain: {domain}\n Upstream: 127.0.0.1:{port}\n WebSocket path: {ws_path}")
+    print(f" Config: {available}")
+    if not confirm("Create this Nginx site and reload Nginx?"):
+        return
+    if DRY_RUN:
+        print(f"{DIM}[dry-run] Would write {available}, enable it, run nginx -t and reload.{RESET}")
+        pause()
+        return
+    os.makedirs(NGINX_AVAILABLE, exist_ok=True)
+    os.makedirs(NGINX_ENABLED, exist_ok=True)
+    os.makedirs(DOMAIN_WEBROOT, mode=0o755, exist_ok=True)
+    ok, err = atomic_write(available, _nginx_domain_template(domain, port, ws_path), mode=0o644)
+    if not ok:
+        fail("Could not write Nginx site: " + err)
+        pause()
+        return
+    try:
+        os.symlink(available, enabled)
+    except OSError as exc:
+        os.unlink(available)
+        fail("Could not enable Nginx site: " + str(exc))
+        pause()
+        return
+    ok, msg = _nginx_test_reload()
+    if not ok:
+        try:
+            os.unlink(enabled)
+            os.unlink(available)
+        except OSError:
+            pass
+        run(["nginx", "-t"], timeout=20)
+        fail("Nginx rejected the new site; created files were rolled back. " + msg)
+        pause()
+        return
+    audit("domain-nginx-create", f"domain={domain} upstream=127.0.0.1:{port} path={ws_path}")
+    print(f"{GREEN}HTTP reverse proxy is active for {domain}.{RESET}")
+    print("Next: request a Let's Encrypt certificate from this menu. Ensure TCP ports 80 and 443 reach this VPS.")
+    if confirm("Request a Let's Encrypt certificate now?"):
+        nginx_domain_issue_tls(domain, port, ws_path, available)
+    pause()
+
+
+def nginx_domain_issue_tls(domain=None, upstream_port=None, ws_path=None, config_path=None):
+    if not need_root():
+        return
+    if not shutil.which("certbot"):
+        fail("Certbot is not installed. Install it with: apt install certbot python3-certbot-nginx")
+        return
+    if not domain:
+        cfg = load_domain_config()
+        if not cfg.get("domains"):
+            fail("No registered domains.")
+            return
+        for i, name in enumerate(cfg["domains"], 1):
+            print(f" {i}. {name}")
+        raw = input("Select domain number: ").strip()
+        if not raw.isdigit() or not 1 <= int(raw) <= len(cfg["domains"]):
+            fail("Invalid domain selection.")
+            return
+        domain = cfg["domains"][int(raw) - 1]
+        available, enabled = _nginx_domain_paths(domain)
+        if not os.path.isfile(available) or not os.path.islink(enabled):
+            fail("Configure the HTTP Nginx reverse proxy for this domain first.")
+            return
+        current = read_text(available)
+        m = re.search(r"proxy_pass http://127\.0\.0\.1:(\d+);", current)
+        p = re.search(r"location\s+(/[^\s{]+)\s*\{", current)
+        if not m or not p:
+            fail("Could not safely identify the existing upstream port and WebSocket path.")
+            return
+        upstream_port, ws_path, config_path = int(m.group(1)), p.group(1), available
+    email = input("Email address for Let's Encrypt notices: ").strip()
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        fail("Enter a valid email address.")
+        return
+    ips = _domain_dns_records(domain)
+    server_ip = public_ip() or ""
+    if not ips:
+        fail("The domain has no public DNS answer; certificate validation cannot proceed.")
+        return
+    if server_ip and server_ip not in ips:
+        print(f"{YELLOW}DNS does not directly return this VPS IP. Check Cloudflare proxy/origin settings and routing before HTTP-01 validation.{RESET}")
+        if not confirm("Try certificate issuance anyway?"):
+            return
+    print("\nPREVIEW — Let's Encrypt HTTP-01 certificate")
+    print(f" Domain: {domain}\n Email: {email}\n Challenge webroot: {DOMAIN_WEBROOT}")
+    print(" TCP port 80 must be reachable from the public Internet.")
+    if not confirm("Run Certbot and request this certificate?"):
+        return
+    if DRY_RUN:
+        print(f"{DIM}[dry-run] Would run certbot certonly --webroot for {domain}.{RESET}")
+        return
+    os.makedirs(DOMAIN_WEBROOT, mode=0o755, exist_ok=True)
+    ok, msg = act([
+        "certbot", "certonly", "--webroot", "-w", DOMAIN_WEBROOT,
+        "-d", domain, "--email", email, "--agree-tos", "--non-interactive",
+        "--preferred-challenges", "http"
+    ], timeout=180)
+    if not ok:
+        fail("Let's Encrypt issuance failed: " + msg)
+        return
+    old_config = read_text(config_path)
+    new_config = _nginx_domain_template(domain, upstream_port, ws_path, tls=True)
+    ok, err = atomic_write(config_path, new_config, mode=0o644)
+    if not ok:
+        fail("Certificate issued, but Nginx config could not be updated: " + err)
+        return
+    ok, msg = _nginx_test_reload()
+    if not ok:
+        atomic_write(config_path, old_config, mode=0o644)
+        _nginx_test_reload()
+        fail("Certificate was issued, but HTTPS config failed validation; previous HTTP config restored. " + msg)
+        return
+    audit("domain-tls-issue", f"domain={domain} issuer=letsencrypt")
+    print(f"{GREEN}HTTPS is active for {domain}; Certbot will manage renewal.{RESET}")
+
+
+def nginx_domain_menu():
+    while True:
+        header("DOMAIN WEB / TLS AUTOMATION")
+        print(" 1. Create Nginx HTTP WebSocket reverse proxy")
+        print(" 2. Request / install Let's Encrypt TLS (existing site)")
+        print(" 3. Back")
+        choice = input("\nSelect: ").strip()
+        if choice == "3":
+            return
+        if choice == "1":
+            nginx_domain_setup()
+        elif choice == "2":
+            nginx_domain_issue_tls()
+        else:
+            fail("Choose one of the listed options.")
+
 def domain_menu():
     services = ("ssh-ws", "vless", "vmess", "trojan", "shadowsocks", "web-reverse")
     while True:
@@ -4865,12 +5126,16 @@ def domain_menu():
         print(" 5. Assign a domain to a service")
         print(" 6. Check public DNS resolution")
         print(" 7. Cloudflare API and DNS management")
+        print(" 8. Nginx WebSocket / TLS automation")
         print("\n 0. Back")
         choice = input("\nSelect: ").strip()
         if choice == "0":
             return
         if choice == "7":
             cloudflare_dns_menu()
+            continue
+        if choice == "8":
+            nginx_domain_menu()
             continue
         if choice in ("1", "2"):
             name = _valid_domain_name(input("Domain (e.g. example.com): "))
