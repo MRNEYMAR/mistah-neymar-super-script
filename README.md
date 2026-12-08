@@ -14,7 +14,7 @@ wget -O install.sh "https://raw.githubusercontent.com/MRNEYMAR/mistah-neymar-sup
   && sudo ./install.sh
 ```
 
-The installer requires root, updates apt package metadata, installs Python 3 and system utilities plus Nginx/Certbot, downloads and syntax-checks the application, preserves the previous application file, installs a `mistah-neymar` launcher, enables available services, and runs the application's health check. It does not register a domain, configure Cloudflare, issue a certificate, install Xray/V2Ray, or create proxy accounts.
+The installer requires root, checks the OS and available disk space, prevents concurrent installer runs, retries apt metadata retrieval, and installs Python 3 and system utilities plus Nginx/Certbot. It downloads the selected Git ref, compiles the Python source and checks its reported application identity/version before replacing the installed copy. Existing application source is saved to a timestamped backup; if the post-install health check fails, the previous source is restored. Existing account/domain data under `/etc/veltrix` and backups under `/var/backups/veltrix` are preserved. It installs the `mistah-neymar` launcher, enables available services, and runs the application's health check. It does not register a domain, configure Cloudflare, issue a certificate, install Xray/V2Ray, or create proxy accounts.
 
 To test the development branch before it is merged:
 
