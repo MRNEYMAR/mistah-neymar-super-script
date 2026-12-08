@@ -4535,7 +4535,7 @@ def _domain_dns_records(domain):
 # ───────────────────────────── Cloudflare DNS integration ─────────────────────────────
 CLOUDFLARE_TOKEN_FILE = os.path.join(HOME_DIR, "cloudflare_api_token")
 CLOUDFLARE_API_BASE = "https://api.cloudflare.com/client/v4"
-CLOUDFLARE_RECORD_TYPES = ("A", "AAAA", "CNAME", "TXT", "MX", "NS", "SRV", "CAA")
+CLOUDFLARE_RECORD_TYPES = ("A", "AAAA", "CNAME", "TXT", "MX", "NS", "CAA")
 
 
 def cloudflare_token():
