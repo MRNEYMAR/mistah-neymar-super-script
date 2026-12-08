@@ -2,8 +2,7 @@
 set -Eeuo pipefail
 
 # MISTAH NEYMAR SUPER SCRIPT installer
-# Primary target: Ubuntu 24.04 LTS. Debian 12+ is supported on a best-effort basis (systemd VPS).
-
+# Primary target: Ubuntu 24.04 LTS. Debian 12+ is best-effort.
 APP_NAME="MISTAH NEYMAR SUPER SCRIPT"
 APP_VERSION="3.0"
 INSTALL_DIR="/opt/mistah-neymar-super-script"
@@ -11,47 +10,79 @@ APP_FILE="MISTAH_NEYMAR_SUPER_SCRIPT.py"
 BIN_FILE="/usr/local/bin/mistah-neymar"
 REPO_URL="https://raw.githubusercontent.com/MRNEYMAR/mistah-neymar-super-script"
 REPO_REF="${MISTAH_NEYMAR_REF:-main}"
+DATA_DIR="/etc/veltrix"
+BACKUP_DIR="/var/backups/veltrix"
+LOCK_FILE="/var/lock/mistah-neymar-installer.lock"
+TMP_FILE=""
+STAGED_FILE=""
+PREVIOUS_FILE=""
+HAD_PREVIOUS=0
+INSTALL_CHANGED=0
 
 RED='\033[0;31m'; GREEN='\033[0;32m'; BLUE='\033[0;34m'; YELLOW='\033[0;33m'; RESET='\033[0m'
 info(){ echo -e "${BLUE}[MISTAH NEYMAR]${RESET} $*"; }
 ok(){ echo -e "${GREEN}[ OK ]${RESET} $*"; }
 warn(){ echo -e "${YELLOW}[WARN]${RESET} $*"; }
-die(){ echo -e "${RED}[ERROR]${RESET} $*" >&2; exit 1; }
-[[ "$REPO_REF" =~ ^[A-Za-z0-9._/-]+$ && "$REPO_REF" != *".."* ]] || die "Invalid MISTAH_NEYMAR_REF value."
+die(){ echo -e "${RED}[ERROR] $*${RESET}" >&2; exit 1; }
 
+[[ "$REPO_REF" =~ ^[A-Za-z0-9._/-]+$ && "$REPO_REF" != *".."* ]] || die "Invalid MISTAH_NEYMAR_REF value."
 trap 'rc=$?; echo -e "${RED}[ERROR] Installer stopped at line ${LINENO} (exit ${rc}).${RESET}" >&2; exit "$rc"' ERR
 
-clear || true
+cleanup(){
+  [[ -z "$TMP_FILE" || ! -f "$TMP_FILE" ]] || rm -f "$TMP_FILE"
+  [[ -z "$STAGED_FILE" || ! -f "$STAGED_FILE" ]] || rm -f "$STAGED_FILE"
+}
+rollback_on_failure(){
+  local rc=$?
+  if [[ "$rc" -ne 0 && "$INSTALL_CHANGED" -eq 1 ]]; then
+    warn "Installation did not complete; restoring the previous application file."
+    if [[ "$HAD_PREVIOUS" -eq 1 && -n "$PREVIOUS_FILE" && -f "$PREVIOUS_FILE" ]]; then
+      cp -a "$PREVIOUS_FILE" "${INSTALL_DIR}/${APP_FILE}"
+    else
+      rm -f "${INSTALL_DIR}/${APP_FILE}"
+    fi
+  fi
+  cleanup
+  exit "$rc"
+}
+trap rollback_on_failure EXIT
+
 echo '============================================================'
 echo '                 MISTAH NEYMAR SUPER SCRIPT INSTALLER'
 echo '============================================================'
 
 [[ "${EUID}" -eq 0 ]] || die "Run with sudo: sudo ./install.sh"
-command -v apt-get >/dev/null 2>&1 || die "This installer supports Ubuntu/Debian systems using apt."
+command -v apt-get >/dev/null 2>&1 || die "Ubuntu/Debian with apt is required."
 [[ -r /etc/os-release ]] || die "Cannot identify this Linux distribution."
-# shellcheck disable=SC1091
 . /etc/os-release
 case "${ID:-}" in
   ubuntu)
-    [[ "${VERSION_ID:-}" == "24.04" ]] || warn "Ubuntu ${VERSION_ID:-unknown} detected; Ubuntu 24.04 LTS is the primary tested target."
+    [[ "${VERSION_ID:-}" == "24.04" ]] || warn "Ubuntu ${VERSION_ID:-unknown}; Ubuntu 24.04 LTS is the primary target."
     ;;
   debian)
-    warn "Debian is supported on a best-effort basis; Ubuntu 24.04 LTS is recommended."
+    warn "Debian is best-effort; Ubuntu 24.04 LTS is recommended."
     ;;
-  *) die "Unsupported distribution: ${ID:-unknown}. Ubuntu 24.04 LTS or Debian is required." ;;
+  *) die "Unsupported distribution: ${ID:-unknown}. Ubuntu or Debian is required." ;;
 esac
-[[ -d /run/systemd/system ]] || warn "systemd is not running; automatic service activation may not work."
 
-info "Checking system and package manager..."
-command -v systemctl >/dev/null 2>&1 || warn "systemctl is not currently in PATH; this VPS may not use systemd."
+command -v flock >/dev/null 2>&1 || die "flock is required (install util-linux)."
+install -d -o root -g root -m 0755 "$(dirname "$LOCK_FILE")"
+exec 9>"$LOCK_FILE"
+flock -n 9 || die "Another MISTAH NEYMAR installation is already running."
 
-info "Updating package lists..."
+if [[ -d /run/systemd/system ]]; then
+  command -v systemctl >/dev/null 2>&1 || warn "systemctl is unavailable; service activation will be skipped."
+else
+  warn "systemd is not running; automatic service activation may not work."
+fi
+
 export DEBIAN_FRONTEND=noninteractive
-apt-get update
+info "Updating apt package lists (with retries)..."
+apt-get update -o Acquire::Retries=3
 
-info "Installing required system tools and supported optional utilities..."
+info "Installing application prerequisites..."
 apt-get install -y --no-install-recommends \
-  python3 curl ca-certificates passwd procps iproute2 systemd cron \
+  python3 curl ca-certificates passwd procps iproute2 systemd cron util-linux \
   iptables ufw vnstat openssl qrencode nginx certbot python3-certbot-nginx
 
 command -v python3 >/dev/null 2>&1 || die "Python 3 installation failed."
@@ -59,38 +90,46 @@ PY_VERSION="$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
 python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3,8) else 1)' \
   || die "Python 3.8 or newer is required; found ${PY_VERSION}."
 
-info "Creating application and data directories..."
+# Avoid filling a small VPS root filesystem during download and backup.
+AVAIL_KB="$(df -Pk /opt | awk 'NR==2 {print $4}')"
+[[ "${AVAIL_KB:-0}" =~ ^[0-9]+$ ]] || die "Could not determine free disk space on /opt."
+(( AVAIL_KB >= 51200 )) || die "At least 50 MiB free space is required on /opt; available: ${AVAIL_KB} KiB."
+
+info "Preparing application and persistent data directories..."
 install -d -o root -g root -m 0755 "$INSTALL_DIR"
-install -d -o root -g root -m 0700 /etc/veltrix
-install -d -o root -g root -m 0700 /etc/veltrix/certs
-install -d -o root -g root -m 0700 /var/backups/veltrix
+install -d -o root -g root -m 0700 "$DATA_DIR" "$DATA_DIR/certs" "$BACKUP_DIR"
 
-TMP_FILE="$(mktemp "${INSTALL_DIR}/.${APP_FILE}.XXXXXX")"
-cleanup(){
-  if [[ -n "${TMP_FILE:-}" && -f "$TMP_FILE" ]]; then
-    rm -f "$TMP_FILE"
-  fi
-}
-trap cleanup EXIT
-
-info "Downloading ${APP_NAME} application from the configured GitHub repository..."
+TMP_FILE="$(mktemp "${INSTALL_DIR}/.${APP_FILE}.download.XXXXXX")"
+info "Downloading ${APP_NAME} from Git ref: ${REPO_REF}"
 curl --fail --location --silent --show-error --retry 3 --retry-delay 2 \
   "${REPO_URL}/${REPO_REF}/${APP_FILE}" -o "$TMP_FILE"
 [[ -s "$TMP_FILE" ]] || die "Downloaded application file is empty."
 
-info "Validating the downloaded application..."
+info "Validating downloaded Python source..."
 python3 -m py_compile "$TMP_FILE"
+DOWNLOADED_VERSION="$(python3 "$TMP_FILE" --version 2>&1)"
+[[ "$DOWNLOADED_VERSION" == *"MISTAH NEYMAR SUPER SCRIPT"* ]] || die "Downloaded file did not report the expected application identity."
+ok "Source validation passed: ${DOWNLOADED_VERSION}"
 
-# Preserve the previous installed copy before replacing it.
+# Keep a timestamped rollback copy; never overwrite the only previous backup.
 if [[ -f "${INSTALL_DIR}/${APP_FILE}" ]]; then
-  cp -a "${INSTALL_DIR}/${APP_FILE}" "${INSTALL_DIR}/${APP_FILE}.previous"
-  chmod 0640 "${INSTALL_DIR}/${APP_FILE}.previous"
+  STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+  PREVIOUS_FILE="${BACKUP_DIR}/${APP_FILE}.${STAMP}.bak"
+  cp -a "${INSTALL_DIR}/${APP_FILE}" "$PREVIOUS_FILE"
+  chmod 0600 "$PREVIOUS_FILE"
+  HAD_PREVIOUS=1
+  ok "Previous application saved to ${PREVIOUS_FILE}"
 fi
-install -o root -g root -m 0750 "$TMP_FILE" "${INSTALL_DIR}/${APP_FILE}"
+
+STAGED_FILE="$(mktemp "${INSTALL_DIR}/.${APP_FILE}.install.XXXXXX")"
+install -o root -g root -m 0750 "$TMP_FILE" "$STAGED_FILE"
+mv -f "$STAGED_FILE" "${INSTALL_DIR}/${APP_FILE}"
+STAGED_FILE=""
 rm -f "$TMP_FILE"
 TMP_FILE=""
+INSTALL_CHANGED=1
 
-info "Creating the mistah-neymar command..."
+info "Installing command launcher..."
 cat > "$BIN_FILE" <<'LAUNCHER'
 #!/usr/bin/env bash
 set -Eeuo pipefail
@@ -107,31 +146,31 @@ fi
 LAUNCHER
 chmod 0755 "$BIN_FILE"
 
-# Ensure the traffic database service is enabled where systemd is available.
-if command -v systemctl >/dev/null 2>&1; then
-  systemctl enable --now vnstat 2>/dev/null || warn "Could not enable vnStat automatically; it can be started manually."
-  systemctl enable --now cron 2>/dev/null || warn "Could not enable cron automatically; scheduled tasks may need manual activation."
-  systemctl enable --now nginx 2>/dev/null || warn "Could not enable Nginx automatically; domain reverse-proxy features will need Nginx started manually."
+if [[ -d /run/systemd/system ]] && command -v systemctl >/dev/null 2>&1; then
+  systemctl enable --now vnstat 2>/dev/null || warn "Could not enable vnStat; start it manually if required."
+  systemctl enable --now cron 2>/dev/null || warn "Could not enable cron; scheduled tasks may need manual activation."
+  systemctl enable --now nginx 2>/dev/null || warn "Could not enable Nginx; domain reverse-proxy features need it running."
+else
+  warn "Skipping service activation because systemd is unavailable."
 fi
 
-info "Running the application's built-in installation health check..."
+info "Running the application's health check..."
 set +e
 python3 "${INSTALL_DIR}/${APP_FILE}" --check
 CHECK_RC=$?
 set -e
-if [[ "$CHECK_RC" -ne 0 ]]; then
-  die "The application was installed, but its health check reported missing required tools or a system issue. Review the messages above before using it."
-fi
+[[ "$CHECK_RC" -eq 0 ]] || die "Health check failed (exit ${CHECK_RC}); the previous application will be restored."
 
-# Remove bytecode cache created by the syntax check; the source remains installed.
 rm -rf "${INSTALL_DIR}/__pycache__"
+INSTALL_CHANGED=0
+ok "Application health check passed."
 
 echo
 echo '============================================================'
 echo -e "${GREEN}MISTAH NEYMAR SUPER SCRIPT INSTALLATION COMPLETED${RESET}"
 echo "Application : ${INSTALL_DIR}/${APP_FILE}"
-echo "Command     : mistah-neymar"
-echo "Version     : ${APP_VERSION}"
+echo "Command     : ${BIN_FILE}"
+echo "Version     : ${DOWNLOADED_VERSION}"
 echo "Git ref     : ${REPO_REF}"
 echo "Platform    : ${PRETTY_NAME:-${ID:-Linux}}"
 echo '============================================================'
