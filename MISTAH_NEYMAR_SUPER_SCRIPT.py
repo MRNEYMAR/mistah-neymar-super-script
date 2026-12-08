@@ -60,7 +60,7 @@ try:
 except ImportError:
     sys.exit("MISTAH NEYMAR SUPER SCRIPT needs Linux (a VPS or Termux with proot).")
 
-VERSION = "2.1-protocols"
+VERSION = "3.0-dev"
 HOME_DIR = os.environ.get("VELTRIX_HOME", "/etc/veltrix")
 BACKUP_DIR = os.environ.get("VELTRIX_BACKUPS", "/var/backups/veltrix")
 CERT_DIR = os.path.join(HOME_DIR, "certs")
@@ -69,6 +69,7 @@ AUDIT_LOG = os.path.join(HOME_DIR, "audit.log")
 MSG_CONFIG = os.path.join(HOME_DIR, "server_message.json")
 MSG_FILE = os.path.join(HOME_DIR, "server_message.txt")
 SSH_BANNER_FILE = os.path.join(HOME_DIR, "ssh_banner.txt")
+DOMAIN_CONFIG = os.path.join(HOME_DIR, "domains.json")
 SSH_BANNER_CONF = "/etc/ssh/sshd_config.d/99-veltrix-banner.conf"
 SSH_LIMITS_FILE = "/etc/security/limits.d/99-veltrix.conf"
 MOTD_FILE = "/etc/motd"
@@ -1379,7 +1380,8 @@ def dashboard():
     uptime = f"{secs // 86400}d {(secs % 86400) // 3600}h {(secs % 3600) // 60}m"
     load = read_text("/proc/loadavg").split()
     virt = virt or "Physical / unknown"
-    domain = fqdn if "." in fqdn else "Not configured (hostname only)"
+    domain_cfg = load_domain_config()
+    domain = domain_cfg.get("primary") or (fqdn if "." in fqdn else "Not configured (hostname only)")
     sub_text = sub_text or "Not detected in web-server configs"
 
     print(f"{BOLD}1. DISPLAY PANEL{RESET}")
@@ -1479,7 +1481,7 @@ MENU_ITEMS = [
     ("6", "Service Control"), ("7", "SSL Certificate Management"),
     ("8", "Traffic & Quota Management"), ("9", "Expiry & Subscription Management"),
     ("10", "Task Manager & Cron Automation"), ("11", "Backup"), ("12", "Restore"),
-    ("W", "Server Welcome Message"), ("M", "MORE ACTIONS"), ("X", "Exit"),
+    ("D", "Domain Management"), ("W", "Server Welcome Message"), ("M", "MORE ACTIONS"), ("X", "Exit"),
 ]
 
 
@@ -4442,6 +4444,183 @@ def ssh_hardening():
     pause()
 
 
+
+# ───────────────────────────── Multi-domain registry ─────────────────────────────
+def _valid_domain_name(value):
+    name = (value or "").strip().rstrip(".").lower()
+    if not name or len(name) > 253 or "." not in name:
+        return None
+    try:
+        ipaddress.ip_address(name)
+        return None
+    except ValueError:
+        pass
+    labels = name.split(".")
+    if len(labels) < 2 or any(
+        not 1 <= len(label) <= 63
+        or not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?", label)
+        for label in labels
+    ):
+        return None
+    return name
+
+
+def load_domain_config():
+    default = {"primary": "", "domains": [], "services": {}, "updated_at": ""}
+    try:
+        data = json.loads(read_text(DOMAIN_CONFIG))
+        if not isinstance(data, dict):
+            return default
+        domains = []
+        for item in data.get("domains", []):
+            name = _valid_domain_name(item)
+            if name and name not in domains:
+                domains.append(name)
+        primary = _valid_domain_name(data.get("primary", "")) or ""
+        if primary and primary not in domains:
+            domains.insert(0, primary)
+        services = data.get("services", {})
+        if not isinstance(services, dict):
+            services = {}
+        services = {
+            str(key): name for key, value in services.items()
+            if (name := _valid_domain_name(value)) and name in domains
+        }
+        default.update({"primary": primary, "domains": domains, "services": services,
+                        "updated_at": str(data.get("updated_at", ""))})
+    except (OSError, ValueError, TypeError):
+        pass
+    return default
+
+
+def save_domain_config(config):
+    primary = _valid_domain_name(config.get("primary", "")) or ""
+    domains = []
+    for item in config.get("domains", []):
+        name = _valid_domain_name(item)
+        if name and name not in domains:
+            domains.append(name)
+    if primary and primary not in domains:
+        domains.insert(0, primary)
+    services = {
+        str(key): name for key, value in config.get("services", {}).items()
+        if (name := _valid_domain_name(value)) and name in domains
+    }
+    payload = {"primary": primary, "domains": domains, "services": services,
+               "updated_at": datetime.now().isoformat(timespec="seconds")}
+    ok, err = atomic_write(DOMAIN_CONFIG, json.dumps(payload, indent=2) + "\n", mode=0o600)
+    if ok:
+        audit("domain-config-update", f"primary={primary or 'unset'} domains={len(domains)}")
+        return True
+    print(f"{RED}Could not save domain settings: {err}{RESET}")
+    return False
+
+
+def _domain_dns_records(domain):
+    records = set()
+    try:
+        for result in socket.getaddrinfo(domain, None, socket.AF_UNSPEC, socket.SOCK_STREAM):
+            records.add(result[4][0].split("%", 1)[0])
+    except OSError:
+        pass
+    return sorted(records)
+
+
+def domain_menu():
+    services = ("ssh-ws", "vless", "vmess", "trojan", "shadowsocks", "web-reverse")
+    while True:
+        cfg = load_domain_config()
+        header("MULTI-DOMAIN MANAGEMENT")
+        print(f" Primary domain: {cfg['primary'] or 'Not configured'}")
+        print(f" Registered domains: {', '.join(cfg['domains']) or 'None'}")
+        line()
+        print(" 1. Add a domain and make it primary")
+        print(" 2. Add an additional domain")
+        print(" 3. Switch primary domain")
+        print(" 4. Remove a domain")
+        print(" 5. Assign a domain to a service")
+        print(" 6. Check public DNS resolution")
+        print("\n 0. Back")
+        choice = input("\nSelect: ").strip()
+        if choice == "0":
+            return
+        if choice in ("1", "2"):
+            name = _valid_domain_name(input("Domain (e.g. example.com): "))
+            if not name:
+                fail("Invalid domain name.")
+                continue
+            if name not in cfg["domains"]:
+                cfg["domains"].append(name)
+            if choice == "1" or not cfg["primary"]:
+                cfg["primary"] = name
+            if save_domain_config(cfg):
+                print(f"{GREEN}Saved {name}. DNS, Nginx and SSL are not changed by this action.{RESET}")
+                pause()
+        elif choice in ("3", "4"):
+            if not cfg["domains"]:
+                fail("Add a domain first.")
+                continue
+            for i, name in enumerate(cfg["domains"], 1):
+                print(f" {i}. {name}" + (" (primary)" if name == cfg["primary"] else ""))
+            pick = input("Select domain number: ").strip()
+            if not pick.isdigit() or not 1 <= int(pick) <= len(cfg["domains"]):
+                fail("Invalid selection.")
+                continue
+            name = cfg["domains"][int(pick) - 1]
+            if choice == "3":
+                cfg["primary"] = name
+            else:
+                if not confirm(f"Remove {name} from the local domain registry?"):
+                    continue
+                cfg["domains"].remove(name)
+                if cfg["primary"] == name:
+                    cfg["primary"] = cfg["domains"][0] if cfg["domains"] else ""
+                cfg["services"] = {k: v for k, v in cfg["services"].items() if v != name}
+            if save_domain_config(cfg):
+                print(f"{GREEN}Domain registry updated.{RESET}")
+                pause()
+        elif choice == "5":
+            if not cfg["domains"]:
+                fail("Add a domain first.")
+                continue
+            for i, service in enumerate(services, 1):
+                print(f" {i}. {service}")
+            raw = input("Select service number: ").strip()
+            if not raw.isdigit() or not 1 <= int(raw) <= len(services):
+                fail("Invalid service.")
+                continue
+            service = services[int(raw) - 1]
+            for i, name in enumerate(cfg["domains"], 1):
+                print(f" {i}. {name}")
+            raw = input("Assign domain number: ").strip()
+            if not raw.isdigit() or not 1 <= int(raw) <= len(cfg["domains"]):
+                fail("Invalid domain.")
+                continue
+            cfg["services"][service] = cfg["domains"][int(raw) - 1]
+            if save_domain_config(cfg):
+                print(f"{GREEN}Assigned {cfg['services'][service]} to {service}.{RESET}")
+                pause()
+        elif choice == "6":
+            if not cfg["domains"]:
+                fail("Add a domain first.")
+                continue
+            server_ip = public_ip() or "Not detected"
+            print(f" VPS public IP: {server_ip}")
+            for name in cfg["domains"]:
+                ips = _domain_dns_records(name)
+                print(f" {name}: {', '.join(ips) if ips else 'No DNS answer'}")
+                if server_ip != "Not detected" and server_ip in ips:
+                    print(f"   {GREEN}Resolves to this VPS IP{RESET}")
+                elif ips:
+                    print(f"   {YELLOW}Resolves, but does not match this VPS IP (or DNS proxy is enabled){RESET}")
+            print(f"\n{DIM}Read-only DNS check. This does not edit Cloudflare, Nginx or certificates.{RESET}")
+            pause()
+        else:
+            print(YELLOW + "Choose one of the listed options." + RESET)
+            pause()
+
+
+
 def dns_menu():
     while True:
         header("DNS MANAGEMENT & DIAGNOSTICS")
@@ -4571,6 +4750,7 @@ def account_report():
 
 # ───────────────────────────── menus ─────────────────────────────
 DIRECTORY = [
+    ("Manage personal domains", domain_menu),
     ("Create SSH account", ssh_create),
     ("Reset SSH password", ssh_reset),
     ("Create VLESS account", lambda: proxy_create("vless")),
@@ -4634,6 +4814,7 @@ def more_actions_menu():
         ]),
         ("5", "Diagnostics & Troubleshooting", [
             ("Service and port diagnostics (ss -tulnp)", ports_diag),
+            ("Domain management", domain_menu),
             ("DNS diagnostics", dns_menu),
             ("Log inspection", log_inspection),
             ("Health check (--check)", lambda: (header("HEALTH CHECK"), health_check(), pause())),
@@ -4673,7 +4854,7 @@ def more_actions_menu():
         for key, title, _ in sections:
             print(f" [{CYAN}{key:>2}{RESET}] {title}")
         line()
-        choice = input("VELTRIX / MORE > ").strip()
+        choice = input("MISTAH NEYMAR / MORE > ").strip()
         selected = next((s for s in sections if s[0] == choice), None)
         if not selected:
             print(YELLOW + "Choose one of the listed options." + RESET)
@@ -4698,10 +4879,11 @@ LETTER_MODULES = [
     ("I", "Backup & Recovery"), ("J", "Task Manager & Core Installation"),
     ("K", "Unified Account Reports"), ("L", "Diagnostics & Troubleshooting"),
     ("M", "Universal Action Directory"), ("N", "Administrator & Permissions"),
-    ("S", "Security Center"), ("W", "Server Welcome Message"), ("X", "Exit"),
+    ("P", "Domain Management"), ("S", "Security Center"), ("W", "Server Welcome Message"), ("X", "Exit"),
 ]
 LETTER_ACTIONS = {
     "B": core_menu,
+    "P": domain_menu,
     "C": account_menu,
     "D": core_menu,
     "E": traffic_menu,
@@ -4716,6 +4898,7 @@ LETTER_ACTIONS = {
     "N": admin_accounts,
     "S": firewall_overview,
     "W": server_message_menu,
+    "D": domain_menu,
 }
 
 
@@ -4726,7 +4909,7 @@ def main_menu():
             print(f" {CYAN}{key}{RESET}  {name}")
         line()
         print(" Tip: use the letter shown beside a module.")
-        choice = input("\nVELTRIX > ").strip().upper()
+        choice = input("\nMISTAH NEYMAR > ").strip().upper()
         if choice in ("A", "DASHBOARD"):
             return None
         if choice == "X":
