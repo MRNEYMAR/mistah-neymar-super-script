@@ -669,7 +669,7 @@ def listening_ports():
         if len(cols) < 5:
             continue
         local = cols[4].strip()
-        match = re.search(r":(\\d+)$", local)
+        match = re.search(r":(\d+)$", local)
         if match:
             try:
                 ports.add(int(match.group(1)))
