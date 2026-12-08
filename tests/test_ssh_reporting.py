@@ -22,6 +22,10 @@ class SSHReportingRegressionTests(unittest.TestCase):
         self.assertIn('print(f" Created:   {created}")', SOURCE)
         self.assertIn('print(f" Remaining: {remaining_text}")', SOURCE)
 
+    def test_dashboard_unpacks_listener_probe_result_before_protocol_status(self):
+        self.assertIn("open_ports, ss_ok = f_ports.result()", SOURCE)
+        self.assertIn("protocol_runtime_status(core, cfg_ok, cfg, open_ports, ss_ok, reg)", SOURCE)
+
     def test_generated_credentials_do_not_claim_websocket_is_ready(self):
         self.assertIn("SSH-WebSocket: Not configured", SOURCE)
 
