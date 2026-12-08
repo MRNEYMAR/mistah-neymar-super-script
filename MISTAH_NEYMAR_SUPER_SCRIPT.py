@@ -4543,9 +4543,15 @@ def cloudflare_token():
     try:
         st = os.stat(CLOUDFLARE_TOKEN_FILE)
         if st.st_mode & 0o077:
-            print(f"{YELLOW}Warning: token file permissions are broader than 0600. Restricting them now.{RESET}")
             if is_root() and not DRY_RUN:
                 os.chmod(CLOUDFLARE_TOKEN_FILE, 0o600)
+                st = os.stat(CLOUDFLARE_TOKEN_FILE)
+            else:
+                print(f"{YELLOW}Cloudflare token file is not private (expected mode 0600). Run the panel as root to repair it.{RESET}")
+                return ""
+        if hasattr(os, "geteuid") and st.st_uid != 0:
+            print(f"{YELLOW}Cloudflare token file must be owned by root. Refusing to read it.{RESET}")
+            return ""
         token = read_text(CLOUDFLARE_TOKEN_FILE).strip()
         return token if token and "\n" not in token else ""
     except OSError:
