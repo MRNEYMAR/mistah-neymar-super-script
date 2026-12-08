@@ -60,7 +60,7 @@ class ClientLinkTests(unittest.TestCase):
 
     def test_vmess_json_uses_domain_tls_and_ws_path(self):
         uri, data = self.build("vmess")
-        payload = json.loads(base64.b64decode(uri.removeprefix("vmess://")))
+        payload = json.loads(base64.b64decode(uri[len("vmess://"): ]))
         self.assertEqual(payload["add"], "example.online")
         self.assertEqual(payload["port"], "443")
         self.assertEqual(payload["tls"], "tls")
