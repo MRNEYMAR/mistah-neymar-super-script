@@ -31,7 +31,16 @@ command -v apt-get >/dev/null 2>&1 || die "This installer supports Ubuntu/Debian
 [[ -r /etc/os-release ]] || die "Cannot identify this Linux distribution."
 # shellcheck disable=SC1091
 . /etc/os-release
-case "${ID:-}" in\n  ubuntu)\n    [[ "${VERSION_ID:-}" == "24.04" ]] || warn "Ubuntu ${VERSION_ID:-unknown} detected; Ubuntu 24.04 LTS is the primary tested target."\n    ;;\n  debian)\n    warn "Debian is supported on a best-effort basis; Ubuntu 24.04 LTS is recommended."\n    ;;\n  *) die "Unsupported distribution: ${ID:-unknown}. Ubuntu 24.04 LTS or Debian is required." ;;\nesac\n[[ -d /run/systemd/system ]] || warn "systemd is not running; automatic service activation may not work."
+case "${ID:-}" in
+  ubuntu)
+    [[ "${VERSION_ID:-}" == "24.04" ]] || warn "Ubuntu ${VERSION_ID:-unknown} detected; Ubuntu 24.04 LTS is the primary tested target."
+    ;;
+  debian)
+    warn "Debian is supported on a best-effort basis; Ubuntu 24.04 LTS is recommended."
+    ;;
+  *) die "Unsupported distribution: ${ID:-unknown}. Ubuntu 24.04 LTS or Debian is required." ;;
+esac
+[[ -d /run/systemd/system ]] || warn "systemd is not running; automatic service activation may not work."
 
 info "Checking system and package manager..."
 command -v systemctl >/dev/null 2>&1 || warn "systemctl is not currently in PATH; this VPS may not use systemd."
@@ -101,7 +110,8 @@ chmod 0755 "$BIN_FILE"
 # Ensure the traffic database service is enabled where systemd is available.
 if command -v systemctl >/dev/null 2>&1; then
   systemctl enable --now vnstat 2>/dev/null || warn "Could not enable vnStat automatically; it can be started manually."
-  systemctl enable --now cron 2>/dev/null || warn "Could not enable cron automatically; scheduled tasks may need manual activation."\n  systemctl enable --now nginx 2>/dev/null || warn "Could not enable Nginx automatically; domain reverse-proxy features will need Nginx started manually."
+  systemctl enable --now cron 2>/dev/null || warn "Could not enable cron automatically; scheduled tasks may need manual activation."
+  systemctl enable --now nginx 2>/dev/null || warn "Could not enable Nginx automatically; domain reverse-proxy features will need Nginx started manually."
 fi
 
 info "Running the application's built-in installation health check..."
@@ -121,7 +131,9 @@ echo '============================================================'
 echo -e "${GREEN}MISTAH NEYMAR SUPER SCRIPT INSTALLATION COMPLETED${RESET}"
 echo "Application : ${INSTALL_DIR}/${APP_FILE}"
 echo "Command     : mistah-neymar"
-echo "Version     : ${APP_VERSION}"\necho "Git ref     : ${REPO_REF}"\necho "Platform    : ${PRETTY_NAME:-${ID:-Linux}}"
+echo "Version     : ${APP_VERSION}"
+echo "Git ref     : ${REPO_REF}"
+echo "Platform    : ${PRETTY_NAME:-${ID:-Linux}}"
 echo '============================================================'
 echo "Start the dashboard with: sudo mistah-neymar"
 echo "Run diagnostics with:     sudo mistah-neymar --check"
