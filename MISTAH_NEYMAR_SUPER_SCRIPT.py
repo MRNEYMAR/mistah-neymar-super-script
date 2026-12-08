@@ -4531,6 +4531,318 @@ def _domain_dns_records(domain):
     return sorted(records)
 
 
+
+# ───────────────────────────── Cloudflare DNS integration ─────────────────────────────
+CLOUDFLARE_TOKEN_FILE = os.path.join(HOME_DIR, "cloudflare_api_token")
+CLOUDFLARE_API_BASE = "https://api.cloudflare.com/client/v4"
+CLOUDFLARE_RECORD_TYPES = ("A", "AAAA", "CNAME", "TXT", "MX", "NS", "SRV", "CAA")
+
+
+def cloudflare_token():
+    """Read the Cloudflare token only from a root-owned, mode-0600 local file."""
+    try:
+        st = os.stat(CLOUDFLARE_TOKEN_FILE)
+        if st.st_mode & 0o077:
+            print(f"{YELLOW}Warning: token file permissions are broader than 0600. Restricting them now.{RESET}")
+            if is_root() and not DRY_RUN:
+                os.chmod(CLOUDFLARE_TOKEN_FILE, 0o600)
+        token = read_text(CLOUDFLARE_TOKEN_FILE).strip()
+        return token if token and "\n" not in token else ""
+    except OSError:
+        return ""
+
+
+def cloudflare_api(method, path, payload=None, timeout=20):
+    """Call Cloudflare API. Never include credentials in errors, output, or audit logs."""
+    token = cloudflare_token()
+    if not token:
+        return False, None, "Cloudflare API token is not configured."
+    if not path.startswith("/") or ".." in path:
+        return False, None, "Invalid Cloudflare API path."
+    url = CLOUDFLARE_API_BASE + path
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    req = urllib.request.Request(
+        url, data=data, method=method.upper(),
+        headers={"Authorization": "Bearer " + token,
+                 "Content-Type": "application/json",
+                 "User-Agent": "Mistah-Neymar-Super-Script/3.0"}
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as response:
+            body = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        try:
+            detail = json.loads(exc.read().decode("utf-8"))
+            messages = [str(x.get("message", "")) for x in detail.get("errors", []) if isinstance(x, dict)]
+            message = "; ".join(messages)[:400] or f"HTTP {exc.code}"
+        except Exception:
+            message = f"HTTP {exc.code}"
+        return False, None, message
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        return False, None, f"Cloudflare request failed: {type(exc).__name__}"
+    if not isinstance(body, dict) or not body.get("success"):
+        errors = body.get("errors", []) if isinstance(body, dict) else []
+        message = "; ".join(str(x.get("message", "")) for x in errors if isinstance(x, dict))
+        return False, None, (message or "Cloudflare API returned an unsuccessful response")[:400]
+    return True, body.get("result"), ""
+
+
+def cloudflare_save_token():
+    if not need_root():
+        return
+    header("CLOUDFLARE API TOKEN")
+    print("Create a token in Cloudflare: My Profile > API Tokens > Create Token.")
+    print("Recommended permissions: Zone / DNS / Edit and Zone / Zone / Read.")
+    print("Restrict Zone Resources to only the domains you intend to manage.")
+    print("The token is stored locally with mode 0600 and is never sent to GitHub.")
+    token = getpass.getpass("\nPaste Cloudflare API token (input hidden): ").strip()
+    if not token or len(token) > 4096 or any(c.isspace() for c in token):
+        fail("Token is empty or has an invalid format.")
+        return
+    if not confirm("Save this token locally?"):
+        return
+    ok, err = atomic_write(CLOUDFLARE_TOKEN_FILE, token + "\n", mode=0o600)
+    if ok:
+        audit("cloudflare-token-save", "token stored locally; value omitted")
+        print(f"{GREEN}Token saved securely at {CLOUDFLARE_TOKEN_FILE}.{RESET}")
+    else:
+        print(f"{RED}Could not save token: {err}{RESET}")
+    pause()
+
+
+def cloudflare_list_zones():
+    ok, result, err = cloudflare_api("GET", "/zones?per_page=50&page=1")
+    if not ok:
+        return False, [], err
+    zones = result if isinstance(result, list) else []
+    return True, zones, ""
+
+
+def cloudflare_choose_zone(zones, preferred=""):
+    if preferred:
+        for zone in zones:
+            if zone.get("name") == preferred:
+                return zone
+    if not zones:
+        print("No Cloudflare zones are visible to this token.")
+        return None
+    print("\nCloudflare zones available to this token:")
+    for i, zone in enumerate(zones, 1):
+        print(f" {i}. {zone.get('name', 'unknown')} | {zone.get('status', 'unknown')} | {zone.get('plan', {}).get('name', 'plan unknown')}")
+    raw = input("Select zone number (Enter = cancel): ").strip()
+    if not raw:
+        return None
+    if not raw.isdigit() or not 1 <= int(raw) <= len(zones):
+        print(f"{RED}Invalid zone selection.{RESET}")
+        return None
+    return zones[int(raw) - 1]
+
+
+def cloudflare_record_name_valid(name, zone_name):
+    name = (name or "").strip().rstrip(".").lower()
+    zone_name = _valid_domain_name(zone_name)
+    if name == "@":
+        return zone_name
+    full = _valid_domain_name(name)
+    if full and (full == zone_name or full.endswith("." + zone_name)):
+        return full
+    if re.fullmatch(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?", name):
+        return name + "." + zone_name
+    return None
+
+
+def cloudflare_record_payload(zone_name, existing=None):
+    existing = existing or {}
+    print("\nSupported record types: " + ", ".join(CLOUDFLARE_RECORD_TYPES))
+    kind = (input(f"Record type [{existing.get('type', 'A')}]: ").strip().upper()
+            or existing.get("type", "A")).upper()
+    if kind not in CLOUDFLARE_RECORD_TYPES:
+        print(f"{RED}Unsupported DNS record type.{RESET}")
+        return None
+    raw_name = input(f"Name / host [{existing.get('name', '@')}]: ").strip() or existing.get("name", "@")
+    name = cloudflare_record_name_valid(raw_name, zone_name)
+    if not name:
+        print(f"{RED}Invalid record name. Use @, a host label, or a name inside this zone.{RESET}")
+        return None
+    content = input(f"Content / target [{existing.get('content', '')}]: ").strip() or existing.get("content", "")
+    if not content or len(content) > 2048:
+        print(f"{RED}Record content is empty or too long.{RESET}")
+        return None
+    if kind == "A":
+        try:
+            if ipaddress.ip_address(content).version != 4:
+                raise ValueError()
+        except ValueError:
+            print(f"{RED}A records require an IPv4 address.{RESET}")
+            return None
+    elif kind == "AAAA":
+        try:
+            if ipaddress.ip_address(content).version != 6:
+                raise ValueError()
+        except ValueError:
+            print(f"{RED}AAAA records require an IPv6 address.{RESET}")
+            return None
+    elif kind == "CNAME":
+        content = _valid_domain_name(content)
+        if not content:
+            print(f"{RED}CNAME target must be a valid domain name.{RESET}")
+            return None
+    payload = {"type": kind, "name": name, "content": content, "ttl": 1}
+    if kind in ("A", "AAAA", "CNAME"):
+        default_proxy = bool(existing.get("proxied", False))
+        raw_proxy = input(f"Enable Cloudflare proxy? [{'Y/n' if default_proxy else 'y/N'}]: ").strip().lower()
+        payload["proxied"] = default_proxy if not raw_proxy else raw_proxy in ("y", "yes")
+    if kind == "MX":
+        raw_priority = input(f"MX priority [{existing.get('priority', 10)}]: ").strip()
+        try:
+            payload["priority"] = int(raw_priority or existing.get("priority", 10))
+            if not 0 <= payload["priority"] <= 65535:
+                raise ValueError()
+        except (TypeError, ValueError):
+            print(f"{RED}MX priority must be from 0 to 65535.{RESET}")
+            return None
+    return payload
+
+
+def cloudflare_dns_menu():
+    while True:
+        header("CLOUDFLARE DNS MANAGEMENT")
+        print(" Token: " + ("configured" if cloudflare_token() else "not configured"))
+        line()
+        print(" 1. Save / replace API token")
+        print(" 2. Verify token and list zones")
+        print(" 3. List DNS records")
+        print(" 4. Create DNS record")
+        print(" 5. Edit DNS record")
+        print(" 6. Delete DNS record")
+        print(" 7. Remove locally stored API token")
+        print("\n 0. Back")
+        choice = input("\nSelect: ").strip()
+        if choice == "0":
+            return
+        if choice == "1":
+            cloudflare_save_token()
+            continue
+        if choice == "7":
+            if not need_root():
+                continue
+            if os.path.exists(CLOUDFLARE_TOKEN_FILE) and confirm("Delete the locally stored Cloudflare token?"):
+                try:
+                    os.unlink(CLOUDFLARE_TOKEN_FILE)
+                    audit("cloudflare-token-delete", "local token file removed")
+                    print(f"{GREEN}Local token file removed. Revoke the token in Cloudflare too if it is no longer needed.{RESET}")
+                except OSError as exc:
+                    print(f"{RED}Could not remove token file: {exc}{RESET}")
+                pause()
+            continue
+        if choice not in ("2", "3", "4", "5", "6"):
+            print(f"{YELLOW}Choose one of the listed options.{RESET}")
+            pause()
+            continue
+        ok, zones, err = cloudflare_list_zones()
+        if not ok:
+            fail("Cloudflare API: " + err)
+            continue
+        if choice == "2":
+            print(f"\n{GREEN}Token verified. {len(zones)} zone(s) accessible.{RESET}")
+            for zone in zones:
+                print(f" - {zone.get('name')} [{zone.get('status', 'unknown')}]")
+            pause()
+            continue
+        cfg = load_domain_config()
+        preferred = cfg.get("primary", "")
+        zone = cloudflare_choose_zone(zones, preferred)
+        if not zone:
+            continue
+        zone_id, zone_name = zone.get("id"), zone.get("name")
+        if not zone_id or not _valid_domain_name(zone_name):
+            fail("Cloudflare returned an invalid zone object.")
+            continue
+        if zone_name not in cfg.get("domains", []):
+            print(f"{YELLOW}{zone_name} is accessible in Cloudflare but is not in the local domain registry.{RESET}")
+            if confirm("Add it to the local domain registry?"):
+                cfg["domains"].append(zone_name)
+                if not cfg.get("primary"):
+                    cfg["primary"] = zone_name
+                save_domain_config(cfg)
+        endpoint = f"/zones/{urllib.parse.quote(zone_id, safe='')}/dns_records?per_page=100&page=1"
+        ok, records, err = cloudflare_api("GET", endpoint)
+        if not ok:
+            fail("Could not list DNS records: " + err)
+            continue
+        records = records if isinstance(records, list) else []
+        if choice == "3":
+            print(f"\nDNS records for {zone_name}:")
+            for rec in records:
+                print(f" {rec.get('id')} | {rec.get('type')} | {rec.get('name')} -> {rec.get('content')} | TTL {rec.get('ttl')} | proxied={rec.get('proxied', False)}")
+            if not records:
+                print(" (no records)")
+            pause()
+        elif choice == "4":
+            payload = cloudflare_record_payload(zone_name)
+            if not payload:
+                pause()
+                continue
+            print("\nPREVIEW — no DNS change has been made:")
+            print(json.dumps(payload, indent=2))
+            if not confirm(f"Create this record in Cloudflare zone {zone_name}?"):
+                continue
+            ok, result, err = cloudflare_api("POST", endpoint, payload)
+            if ok:
+                audit("cloudflare-dns-create", f"zone={zone_name} type={payload['type']} name={payload['name']}")
+                print(f"{GREEN}DNS record created. Cloudflare record ID: {result.get('id')}{RESET}")
+            else:
+                print(f"{RED}DNS record was not created: {err}{RESET}")
+            pause()
+        else:
+            if not records:
+                fail("This zone has no DNS records.")
+                continue
+            for i, rec in enumerate(records, 1):
+                print(f" {i}. {rec.get('type')} {rec.get('name')} -> {rec.get('content')} | ID {rec.get('id')}")
+            raw = input("Select record number (Enter = cancel): ").strip()
+            if not raw:
+                continue
+            if not raw.isdigit() or not 1 <= int(raw) <= len(records):
+                fail("Invalid record selection.")
+                continue
+            rec = records[int(raw) - 1]
+            record_id = rec.get("id")
+            if not record_id:
+                fail("Cloudflare record ID is missing.")
+                continue
+            record_endpoint = endpoint.split("?")[0] + "/" + urllib.parse.quote(record_id, safe="")
+            if choice == "5":
+                payload = cloudflare_record_payload(zone_name, rec)
+                if not payload:
+                    pause()
+                    continue
+                print("\nPREVIEW — existing record:")
+                print(json.dumps({k: rec.get(k) for k in ("type", "name", "content", "ttl", "proxied", "priority")}, indent=2))
+                print("Proposed record:")
+                print(json.dumps(payload, indent=2))
+                if not confirm("Apply this DNS record update?"):
+                    continue
+                ok, result, err = cloudflare_api("PUT", record_endpoint, payload)
+                if ok:
+                    audit("cloudflare-dns-update", f"zone={zone_name} record={record_id}")
+                    print(f"{GREEN}DNS record updated.{RESET}")
+                else:
+                    print(f"{RED}DNS record was not updated: {err}{RESET}")
+                pause()
+            elif choice == "6":
+                print("\nRecord selected for deletion:")
+                print(json.dumps({k: rec.get(k) for k in ("type", "name", "content", "id")}, indent=2))
+                if not confirm("Permanently delete this Cloudflare DNS record?"):
+                    continue
+                ok, result, err = cloudflare_api("DELETE", record_endpoint)
+                if ok:
+                    audit("cloudflare-dns-delete", f"zone={zone_name} record={record_id}")
+                    print(f"{GREEN}DNS record deleted.{RESET}")
+                else:
+                    print(f"{RED}DNS record was not deleted: {err}{RESET}")
+                pause()
+
 def domain_menu():
     services = ("ssh-ws", "vless", "vmess", "trojan", "shadowsocks", "web-reverse")
     while True:
@@ -4545,10 +4857,14 @@ def domain_menu():
         print(" 4. Remove a domain")
         print(" 5. Assign a domain to a service")
         print(" 6. Check public DNS resolution")
+        print(" 7. Cloudflare API and DNS management")
         print("\n 0. Back")
         choice = input("\nSelect: ").strip()
         if choice == "0":
             return
+        if choice == "7":
+            cloudflare_dns_menu()
+            continue
         if choice in ("1", "2"):
             name = _valid_domain_name(input("Domain (e.g. example.com): "))
             if not name:
