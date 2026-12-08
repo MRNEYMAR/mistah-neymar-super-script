@@ -85,3 +85,16 @@ The token is entered through a hidden prompt and stored locally in the existing 
 - Cloudflare's orange-cloud proxy is for supported HTTP(S)/WebSocket traffic and supported ports; it does not proxy arbitrary SSH or raw TCP/UDP protocol ports. Leave proxy disabled for records intended for direct non-HTTP services unless a separate Cloudflare product is configured.
 - API zone and DNS record listing is currently limited to the first page (50 zones / 100 records); larger accounts should be paginated in a later hardening pass.
 - The feature requires network access to `api.cloudflare.com`. No Cloudflare credentials are needed for syntax validation.
+
+
+### Installing a development branch for testing
+
+The installer uses `main` by default. To test a reviewed development branch without merging it, select the ref explicitly:
+
+```bash
+wget -O install.sh "https://raw.githubusercontent.com/MRNEYMAR/mistah-neymar-super-script/feature/v3-ubuntu24-multidomain/install.sh" \
+  && chmod +x install.sh \
+  && sudo env MISTAH_NEYMAR_REF=feature/v3-ubuntu24-multidomain ./install.sh
+```
+
+This installs the selected branch's application code, but it still makes system changes. Back up an existing installation and its data before running it. Do not use a development ref for production until its features have been reviewed and tested.
