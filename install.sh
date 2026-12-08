@@ -9,7 +9,9 @@ APP_VERSION="3.0-dev"
 INSTALL_DIR="/opt/mistah-neymar-super-script"
 APP_FILE="MISTAH_NEYMAR_SUPER_SCRIPT.py"
 BIN_FILE="/usr/local/bin/mistah-neymar"
-REPO_URL="https://raw.githubusercontent.com/MRNEYMAR/mistah-neymar-super-script/main"
+REPO_URL="https://raw.githubusercontent.com/MRNEYMAR/mistah-neymar-super-script"
+REPO_REF="${MISTAH_NEYMAR_REF:-main}"
+[[ "$REPO_REF" =~ ^[A-Za-z0-9._/-]+$ && "$REPO_REF" != *".."* ]] || die "Invalid MISTAH_NEYMAR_REF value."
 
 RED='\033[0;31m'; GREEN='\033[0;32m'; BLUE='\033[0;34m'; YELLOW='\033[0;33m'; RESET='\033[0m'
 info(){ echo -e "${BLUE}[MISTAH NEYMAR]${RESET} $*"; }
@@ -64,7 +66,7 @@ trap cleanup EXIT
 
 info "Downloading ${APP_NAME} application from the configured GitHub repository..."
 curl --fail --location --silent --show-error --retry 3 --retry-delay 2 \
-  "${REPO_URL}/${APP_FILE}" -o "$TMP_FILE"
+  "${REPO_URL}/${REPO_REF}/${APP_FILE}" -o "$TMP_FILE"
 [[ -s "$TMP_FILE" ]] || die "Downloaded application file is empty."
 
 info "Validating the downloaded application..."
