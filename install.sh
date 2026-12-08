@@ -83,7 +83,7 @@ apt-get update -o Acquire::Retries=3
 info "Installing application prerequisites..."
 apt-get install -y --no-install-recommends \
   python3 curl ca-certificates passwd procps iproute2 systemd cron util-linux \
-  iptables ufw vnstat openssl qrencode nginx certbot python3-certbot-nginx
+  iptables ufw vnstat openssl unzip qrencode nginx certbot python3-certbot-nginx
 
 command -v python3 >/dev/null 2>&1 || die "Python 3 installation failed."
 PY_VERSION="$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')"
