@@ -2851,7 +2851,8 @@ def print_proxy_credentials(name, rec, ib_det):
         print(f"\n {BOLD}Share Link:{RESET}\n {CYAN}{uri}{RESET}")
         print(f"\n {BOLD}Client Parameters:{RESET}\n {DIM}{json.dumps(client_obj, indent=2)}{RESET}")
     else:
-        print(f"\n {YELLOW}Share link not generated:{RESET} {client_obj.get("error", "Client endpoint is not ready.")}")
+        error_msg = client_obj.get("error", "Client endpoint is not ready.")
+        print(f"\n {YELLOW}Share link not generated:{RESET} {error_msg}")
 
     msg_cfg = load_message_config()
     if msg_cfg.get("enabled") and msg_cfg.get("message") and msg_cfg.get("include_in_proxy_remark", True):
