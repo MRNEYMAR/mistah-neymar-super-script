@@ -2730,12 +2730,23 @@ def _client_share_info(name, rec, ib_det):
     service_key = f"{proto}:{ib_det.get('tag', '')}"
     domain_cfg = load_domain_config()
     linked_domain = domain_cfg.get("services", {}).get(service_key)
-    if (net == "ws" and sec == "none" and linked_domain
-            and linked_domain in domain_cfg.get("domains", [])
-            and _domain_tls_ready(linked_domain)):
-        host, port, sec = linked_domain, 443, "tls"
-        public_ws_host = linked_domain
-        public_sni = linked_domain
+    if net == "ws" and sec == "none":
+        listen = ib_det.get("listen") or "0.0.0.0"
+        try:
+            loopback_only = ipaddress.ip_address(listen).is_loopback
+        except ValueError:
+            loopback_only = listen.lower() == "localhost"
+        if linked_domain and linked_domain in domain_cfg.get("domains", []):
+            if not _domain_tls_ready(linked_domain):
+                return "", {"error": f"{linked_domain} is assigned to this inbound, but its enabled Nginx HTTPS site/certificate is not ready. Complete TLS setup before sharing client details."}
+            host, port, sec = linked_domain, 443, "tls"
+            public_ws_host = linked_domain
+            public_sni = linked_domain
+        elif loopback_only:
+            return "", {"error": "This WebSocket inbound listens only on loopback. Link it to a domain and complete HTTPS before sharing client details."}
+        else:
+            public_ws_host = ib_det.get("ws_host") or ""
+            public_sni = ib_det.get("sni") or ""
     else:
         public_ws_host = ib_det.get("ws_host") or ""
         public_sni = ib_det.get("sni") or (host if sec == "tls" else "")
@@ -2836,14 +2847,18 @@ def print_proxy_credentials(name, rec, ib_det):
     if rec.get("password"):
         print(f" Password:  {BOLD}{rec['password']}{RESET}")
     print(f" Expires:   {rec['expiry']} | Quota: {q_txt}")
-    print(f"\n {BOLD}Share Link:{RESET}\n {CYAN}{uri}{RESET}")
-    print(f"\n {BOLD}Client Parameters:{RESET}\n {DIM}{json.dumps(client_obj, indent=2)}{RESET}")
+    if uri:
+        print(f"\n {BOLD}Share Link:{RESET}\n {CYAN}{uri}{RESET}")
+        print(f"\n {BOLD}Client Parameters:{RESET}\n {DIM}{json.dumps(client_obj, indent=2)}{RESET}")
+    else:
+        print(f"\n {YELLOW}Share link not generated:{RESET} {client_obj.get("error", "Client endpoint is not ready.")}")
+
     msg_cfg = load_message_config()
     if msg_cfg.get("enabled") and msg_cfg.get("message") and msg_cfg.get("include_in_proxy_remark", True):
         print(f"\n {BOLD}Server Notice (for client note/header — proxy wire protocol has no in-band MOTD):{RESET}")
         for r in msg_cfg["message"].splitlines():
             print(f"   {YELLOW}{r}{RESET}")
-    if shutil.which("qrencode"):
+    if uri and shutil.which("qrencode"):
         rc, qr, _ = run(["qrencode", "-t", "ANSIUTF8", "-m", "1", uri], timeout=5)
         if rc == 0 and qr:
             print(f"\n{qr}")
