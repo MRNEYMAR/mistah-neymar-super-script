@@ -134,15 +134,16 @@ cat > "$BIN_FILE" <<'LAUNCHER'
 #!/usr/bin/env bash
 set -Eeuo pipefail
 APP="/opt/mistah-neymar-super-script/MISTAH_NEYMAR_SUPER_SCRIPT.py"
+# The application is intentionally root-readable only (mode 0750).
+# Escalate before checking readability so ordinary users are not told it is missing.
+if [[ "${EUID}" -ne 0 ]]; then
+  exec sudo "$0" "$@"
+fi
 if [[ ! -r "$APP" ]]; then
   echo "MISTAH NEYMAR SUPER SCRIPT is not installed at $APP" >&2
   exit 1
 fi
-if [[ "${EUID}" -ne 0 ]]; then
-  exec sudo python3 "$APP" "$@"
-else
-  exec python3 "$APP" "$@"
-fi
+exec python3 "$APP" "$@"
 LAUNCHER
 chmod 0755 "$BIN_FILE"
 
