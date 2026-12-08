@@ -5043,12 +5043,14 @@ def nginx_domain_issue_tls(domain=None, upstream_port=None, ws_path=None, config
             fail("Configure the HTTP Nginx reverse proxy for this domain first.")
             return
         current = read_text(available)
-        m = re.search(r"proxy_pass http://127\.0\.0\.1:(\d+);", current)
-        p = re.search(r"location\s+(/[^\s{]+)\s*\{", current)
-        if not m or not p:
-            fail("Could not safely identify the existing upstream port and WebSocket path.")
+        match = re.search(
+            r"location\s+(/[^\s{]+)\s*\{(?:(?!\n\s*\}).)*?proxy_pass http://127\.0\.0\.1:(\d+);",
+            current, re.S
+        )
+        if not match:
+            fail("Could not safely identify the existing WebSocket location and upstream port.")
             return
-        upstream_port, ws_path, config_path = int(m.group(1)), p.group(1), available
+        ws_path, upstream_port, config_path = match.group(1), int(match.group(2)), available
     email = input("Email address for Let's Encrypt notices: ").strip()
     if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
         fail("Enter a valid email address.")
