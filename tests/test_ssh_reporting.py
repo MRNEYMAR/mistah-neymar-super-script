@@ -10,6 +10,10 @@ class SSHReportingRegressionTests(unittest.TestCase):
     def test_listener_detection_does_not_depend_on_fixed_endpoint_layout(self):
         self.assertIn('match = re.search(r":(\\d+)$", local)', SOURCE)
 
+    def test_listener_port_regex_parses_numeric_port(self):
+        self.assertIn('re.search(r":(\\d+)$", local)', SOURCE)
+        self.assertNotIn('re.search(r":(\\\\d+)$", local)', SOURCE)
+
     def test_ssh_status_does_not_call_a_failed_socket_check_unavailable(self):
         self.assertIn('ssh_real = "Unknown (ss check failed)"', SOURCE)
         self.assertIn('ssh_real = "Unavailable (port not listening)"', SOURCE)
