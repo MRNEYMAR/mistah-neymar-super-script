@@ -155,6 +155,26 @@ nginx -t
 systemctl enable --now nginx
 systemctl reload nginx
 systemctl enable --now mistah-neymar-sshws
+# Certbot standalone renewal briefly pauses SSH-over-HTTP on port 80.
+install -d -m 0755 /etc/letsencrypt/renewal-hooks/pre /etc/letsencrypt/renewal-hooks/post
+cat > /etc/letsencrypt/renewal-hooks/pre/mistah-neymar-stop-sshws <<'HOOK'
+#!/usr/bin/env bash
+set -eu
+if systemctl is-active --quiet mistah-neymar-sshws; then
+  install -d -m 0700 /run/mistah-neymar
+  touch /run/mistah-neymar/sshws-was-active
+  systemctl stop mistah-neymar-sshws
+fi
+HOOK
+cat > /etc/letsencrypt/renewal-hooks/post/mistah-neymar-start-sshws <<'HOOK'
+#!/usr/bin/env bash
+set -eu
+if [[ -e /run/mistah-neymar/sshws-was-active ]]; then
+  rm -f /run/mistah-neymar/sshws-was-active
+  systemctl start mistah-neymar-sshws
+fi
+HOOK
+chmod 0755 /etc/letsencrypt/renewal-hooks/pre/mistah-neymar-stop-sshws /etc/letsencrypt/renewal-hooks/post/mistah-neymar-start-sshws
 systemctl enable --now certbot.timer
 # Store a minimal domain record without replacing other existing domains.
 python3 - "$DATA/domains.json" "$DOMAIN" <<'PY'
