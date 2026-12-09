@@ -14,6 +14,16 @@ SPEC.loader.exec_module(APP)
 
 
 class ProxyProtocolEngineTests(unittest.TestCase):
+
+    def test_new_protocol_identity_uses_mistah_neymar(self):
+        self.assertEqual(APP._account_email("neyy", "vless"), "neyy@mistah-neymar-vless")
+
+    def test_new_inbound_defaults_avoid_nginx_https_port(self):
+        source = (ROOT / "MISTAH_NEYMAR_SUPER_SCRIPT.py").read_text(encoding="utf-8")
+        self.assertIn('"vless": 10000, "trojan": 10001, "vmess": 10002', source)
+        self.assertIn('listen_ip = "127.0.0.1"', source)
+        self.assertIn('mistah-neymar-{proto}-{net}-{port}', source)
+
     def test_vless_client_uses_uuid_and_no_encryption(self):
         rec = {"proto": "vless", "uuid": "11111111-1111-4111-8111-111111111111"}
         client = APP._build_core_client("alice", rec)
