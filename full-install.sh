@@ -41,7 +41,7 @@ read -r -p "Type YES to continue: " answer </dev/tty
 [[ "$answer" == YES ]] || fail "Cancelled."
 info "Checking DNS and SSH service..."
 getent ahosts "$DOMAIN" >/dev/null || fail "$DOMAIN has no resolvable DNS record. Point its A record to this VPS first."
-SSHD_PORT="$(sshd -T 2>/dev/null | awk '$1=="port"{print $2;exit}')"
+SSHD_PORT="$(sshd -T 2>/dev/null | awk '$1=="port"{port=$2} END{print port}')"
 SSHD_PORT="${SSHD_PORT:-22}"
 [[ "$SSHD_PORT" =~ ^[0-9]+$ ]] || fail "Could not determine effective sshd port."
 ss -lnt | awk '{print $4}' | grep -Eq "[:.]$SSHD_PORT$" || fail "sshd is not listening on TCP $SSHD_PORT."
