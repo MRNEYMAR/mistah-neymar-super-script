@@ -6,7 +6,7 @@ A root-operated VPS control center for SSH accounts, Xray/V2Ray proxy accounts, 
 
 ## Install
 
-The installer downloads the application from the repository's `main` branch by default. Once the reviewed v3 changes are merged into `main`, use:
+The installer downloads the application from the repository's `main` branch by default. The current v3 development build is available on `main`; use:
 
 ```bash
 wget -O install.sh "https://raw.githubusercontent.com/MRNEYMAR/mistah-neymar-super-script/main/install.sh" \
@@ -14,7 +14,7 @@ wget -O install.sh "https://raw.githubusercontent.com/MRNEYMAR/mistah-neymar-sup
   && sudo ./install.sh
 ```
 
-The installer requires root, checks the OS and available disk space, prevents concurrent installer runs, retries apt metadata retrieval, and installs Python 3 and system utilities plus Nginx/Certbot and `unzip` (required by the official Xray installer). It downloads the selected Git ref, compiles the Python source and checks its reported application identity/version before replacing the installed copy. Existing application source is saved to a timestamped backup; if the post-install health check fails, the previous source is restored. Existing account/domain data under `/etc/veltrix` and backups under `/var/backups/veltrix` are preserved. It installs the `mistah-neymar` launcher, enables available services, and runs the application's health check. It does not register a domain, configure Cloudflare, issue a certificate, install Xray/V2Ray, or create proxy accounts.
+The installer requires root, checks the OS and available disk space, prevents concurrent installer runs, retries apt metadata retrieval, and installs Python 3 and system utilities plus Nginx/Certbot and `unzip` (required by the official Xray installer). It downloads the selected Git ref, compiles the Python source and checks its reported application identity/version before replacing the installed copy. Existing application source is saved to a timestamped backup; if the post-install health check fails, the previous source is restored. Existing account/domain data under `/etc/veltrix` and backups under `/var/backups/veltrix` are preserved. It installs the `mistah-neymar` launcher, enables available services, runs the application's health check, and smoke-tests the installed launcher itself before completing. It does not register a domain, configure Cloudflare, issue a certificate, install Xray/V2Ray, or create proxy accounts.
 
 To test the development branch before it is merged:
 
