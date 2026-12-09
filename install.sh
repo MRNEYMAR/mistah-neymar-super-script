@@ -162,6 +162,11 @@ CHECK_RC=$?
 set -e
 [[ "$CHECK_RC" -eq 0 ]] || die "Health check failed (exit ${CHECK_RC}); the previous application will be restored."
 
+# Exercise the installed launcher itself as root, not only the Python source.
+LAUNCHER_VERSION="$("$BIN_FILE" --version 2>&1)" || die "Installed launcher smoke test failed."
+[[ "$LAUNCHER_VERSION" == *"MISTAH NEYMAR SUPER SCRIPT"* ]] || die "Launcher returned an unexpected application identity."
+ok "Launcher smoke test passed: ${LAUNCHER_VERSION}"
+
 rm -rf "${INSTALL_DIR}/__pycache__"
 INSTALL_CHANGED=0
 ok "Application health check passed."
