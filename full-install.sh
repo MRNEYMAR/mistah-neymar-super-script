@@ -10,7 +10,15 @@ DATA="/etc/veltrix"
 BACKUPS="/var/backups/veltrix"
 DOMAIN="${1:-}"
 TMP="$(mktemp -d)"
-cleanup(){ rm -rf "$TMP"; }
+NGINX_WAS_ACTIVE=0
+cleanup(){
+  rc=$?
+  rm -rf "$TMP"
+  if [[ "$rc" -ne 0 && "$NGINX_WAS_ACTIVE" -eq 1 ]] && ! systemctl is-active --quiet mistah-neymar-sshws 2>/dev/null; then
+    systemctl start nginx 2>/dev/null || true
+  fi
+  exit "$rc"
+}
 trap cleanup EXIT
 fail(){ echo "[ERROR] $*" >&2; exit 1; }
 info(){ echo "[MISTAH NEYMAR] $*"; }
@@ -47,10 +55,12 @@ info "Installing prerequisites and application..."
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends python3 curl ca-certificates openssl nginx certbot iproute2 unzip
-install -d -m 0755 "$BASE" "$DATA" "$BACKUPS"
+install -d -m 0755 "$BASE"
+install -d -m 0700 "$DATA" "$BACKUPS"
 curl -fsSL --retry 3 "$REPO/$REF/install.sh" -o "$TMP/app-install.sh"
 bash "$TMP/app-install.sh"
 info "Checking port 80 availability for initial Let's Encrypt validation..."
+if systemctl is-active --quiet nginx; then NGINX_WAS_ACTIVE=1; fi
 if ss -lnt | awk '{print $4}' | grep -Eq '(:|\])80$'; then
   systemctl stop nginx
 fi
