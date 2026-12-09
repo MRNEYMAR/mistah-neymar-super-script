@@ -15,6 +15,19 @@ SPEC.loader.exec_module(APP)
 
 class ProxyProtocolEngineTests(unittest.TestCase):
 
+    def test_nginx_upstream_rewrite_changes_only_matching_ws_location(self):
+        config = """server {\n location ^~ /vless-ws {\n  proxy_pass http://127.0.0.1:443;\n }\n location /other {\n  proxy_pass http://127.0.0.1:8443;\n }\n}\n"""
+        updated, count = APP._rewrite_nginx_ws_upstream(config, "/vless-ws", 443, 10000)
+        self.assertEqual(count, 1)
+        self.assertIn("proxy_pass http://127.0.0.1:10000;", updated)
+        self.assertIn("proxy_pass http://127.0.0.1:8443;", updated)
+
+    def test_nginx_upstream_rewrite_refuses_nonmatching_port(self):
+        config = "location /vless-ws { proxy_pass http://127.0.0.1:8443; }"
+        updated, count = APP._rewrite_nginx_ws_upstream(config, "/vless-ws", 443, 10000)
+        self.assertEqual(count, 0)
+        self.assertEqual(updated, config)
+
     def test_new_protocol_identity_uses_mistah_neymar(self):
         self.assertEqual(APP._account_email("neyy", "vless"), "neyy@mistah-neymar-vless")
 
