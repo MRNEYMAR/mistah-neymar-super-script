@@ -21,7 +21,7 @@ class ProtocolAndDatabaseModuleTests(unittest.TestCase):
 
     def test_database_manager_is_available_from_dashboard(self):
         self.assertIn('"13": database_menu', SOURCE)
-        self.assertIn('(\\"13\\", \\"Database Management (MariaDB)\\")', SOURCE)
+        self.assertIn('("13", "Database Management (MariaDB)")', SOURCE)
 
     def test_database_user_is_local_and_scoped_to_one_database(self):
         self.assertIn("'localhost' IDENTIFIED BY", SOURCE)
