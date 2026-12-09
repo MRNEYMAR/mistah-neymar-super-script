@@ -61,7 +61,7 @@ try:
 except ImportError:
     sys.exit("MISTAH NEYMAR SUPER SCRIPT needs Linux (a VPS or Termux with proot).")
 
-VERSION = "3.0.1"
+VERSION = "3.0.2"
 HOME_DIR = os.environ.get("VELTRIX_HOME", "/etc/veltrix")
 BACKUP_DIR = os.environ.get("VELTRIX_BACKUPS", "/var/backups/veltrix")
 CERT_DIR = os.path.join(HOME_DIR, "certs")
@@ -5441,15 +5441,152 @@ def nginx_link_protocol_inbound():
     pause()
 
 
+
+def _rewrite_nginx_ws_upstream(config_text, ws_path, old_port, new_port):
+    """Replace only the upstream port inside the exact WebSocket location."""
+    if not isinstance(config_text, str) or not ws_path.startswith("/"):
+        return config_text, 0
+    pattern = (
+        r"(location\s+(?:\^~\s+)?" + re.escape(ws_path)
+        + r"\s*\{(?:(?!\n\s*\}).)*?proxy_pass\s+http://127\.0\.0\.1:)"
+        + str(int(old_port)) + r"(;)"
+    )
+    return re.subn(pattern, lambda m: m.group(1) + str(int(new_port)) + m.group(2), config_text, count=1, flags=re.S)
+
+
+def repair_nginx_xray_ws_port_conflict():
+    """Safely move a linked loopback WS inbound off public HTTPS port 443."""
+    header("REPAIR NGINX / XRAY HTTPS PORT CONFLICT")
+    if not need_root():
+        return False
+    core = detect_core()
+    if not core or not core.get("bin"):
+        fail("Xray/V2Ray core is not installed.")
+        return False
+    cfg, err = load_core_config(core)
+    if cfg is None:
+        fail("Cannot read core configuration: " + err)
+        return False
+    domains = load_domain_config()
+    choices = []
+    for service_key, domain in domains.get("services", {}).items():
+        if domain not in domains.get("domains", []):
+            continue
+        proto, sep, tag = service_key.partition(":")
+        if not sep or proto not in ("vless", "vmess", "trojan"):
+            continue
+        inbound = next((ib for ib in core_inbounds(cfg, proto) if (ib.get("tag") or f"{proto}-{ib.get('port')}") == tag), None)
+        if not inbound:
+            continue
+        det = inbound_details(inbound)
+        if det["network"] == "ws" and det["security"] == "none":
+            choices.append((service_key, domain, inbound, det))
+    if not choices:
+        fail("No registered domain is linked to a plain-WebSocket VLESS/VMess/Trojan inbound.")
+        return False
+    if len(choices) > 1:
+        print("Linked WebSocket services:")
+        for i, (key, domain, _, det) in enumerate(choices, 1):
+            print(f" {i}. {key} | {domain} | 127.0.0.1:{det['port']} {det['ws_path']}")
+        raw = input("Select service number: ").strip()
+        if not raw.isdigit() or not 1 <= int(raw) <= len(choices):
+            fail("Invalid service selection.")
+            return False
+        selected = choices[int(raw) - 1]
+    else:
+        selected = choices[0]
+    service_key, domain, inbound, det = selected
+    try:
+        loopback = ipaddress.ip_address(det["listen"]).is_loopback
+    except ValueError:
+        loopback = det["listen"].lower() == "localhost"
+    if not loopback:
+        fail("Refusing migration: the selected WebSocket inbound is not loopback-only.")
+        return False
+    available, enabled = _nginx_domain_paths(domain)
+    if not os.path.isfile(available) or not os.path.islink(enabled):
+        fail(f"The Nginx site for {domain} is not enabled.")
+        return False
+    cert = f"/etc/letsencrypt/live/{domain}/fullchain.pem"
+    key = f"/etc/letsencrypt/live/{domain}/privkey.pem"
+    if not (os.path.isfile(cert) and os.path.isfile(key)):
+        fail(f"Let's Encrypt certificate/key for {domain} are not both present.")
+        return False
+    old_nginx = read_text(available)
+    if not re.search(r"listen\s+443\s+ssl\s*;", old_nginx):
+        fail("The domain Nginx site does not contain an HTTPS listener on port 443.")
+        return False
+    cfg_ports = {ib.get("port") for ib in cfg.get("inbounds", []) if isinstance(ib, dict)}
+    used_ports, ports_ok = listening_ports()
+    if not ports_ok:
+        fail("Could not inspect listening ports; refusing to guess a free Xray port.")
+        return False
+    new_port = None
+    for candidate in range(10000, 20000):
+        if candidate in cfg_ports or candidate in used_ports:
+            continue
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+                probe.bind(("127.0.0.1", candidate))
+            new_port = candidate
+            break
+        except OSError:
+            continue
+    if new_port is None:
+        fail("No free local port found in the range 10000-19999.")
+        return False
+    new_nginx, replacements = _rewrite_nginx_ws_upstream(old_nginx, det["ws_path"], det["port"], new_port)
+    if replacements != 1:
+        fail("Could not identify exactly one matching Nginx WebSocket upstream; no changes were made.")
+        return False
+    print("\nMIGRATION PREVIEW")
+    print(f" Domain: {domain}")
+    print(f" Inbound: {det['tag']} ({det['proto'].upper()})")
+    print(f" Xray: 127.0.0.1:{det['port']} -> 127.0.0.1:{new_port}")
+    print(f" Nginx: {det['ws_path']} -> 127.0.0.1:{new_port}")
+    print(" Client credentials, inbound tag, WebSocket path, registry and domain assignment remain unchanged.")
+    if not confirm("Apply this validated Xray/Nginx port migration?"):
+        print("Migration cancelled; no changes were made.")
+        return False
+    if DRY_RUN:
+        dry_banner([f"Would move {det['tag']} from {det['port']} to {new_port}", f"Would update {available} and reload Nginx"])
+        return False
+    old_cfg = json.loads(json.dumps(cfg))
+    target = next(ib for ib in cfg["inbounds"] if ib is inbound)
+    target["port"] = new_port
+    ok, msg = apply_core_config(core, cfg, restart_service=True)
+    if not ok:
+        fail("Xray migration failed; its previous configuration was retained: " + msg)
+        return False
+    ok, err = atomic_write(available, new_nginx, mode=0o644)
+    if ok:
+        ok, msg = _nginx_test_reload()
+    else:
+        msg = err
+    if not ok:
+        atomic_write(available, old_nginx, mode=0o644)
+        _nginx_test_reload()
+        rollback_ok, rollback_msg = apply_core_config(core, old_cfg, restart_service=True)
+        fail("Nginx update failed; previous Nginx config restored. "
+             + ("Xray was also rolled back." if rollback_ok else "WARNING: Xray rollback needs attention: " + rollback_msg)
+             + " Details: " + msg)
+        return False
+    audit("https-ws-port-migration", f"service={service_key} domain={domain} old_port={det['port']} new_port={new_port}")
+    print(f"{GREEN}Port migration completed: Nginx owns public HTTPS 443; Xray listens on 127.0.0.1:{new_port}.{RESET}")
+    print("Existing client credentials and the WebSocket path were preserved.")
+    return True
+
+
 def nginx_domain_menu():
     while True:
         header("DOMAIN WEB / TLS AUTOMATION")
         print(" 1. Create Nginx HTTP WebSocket reverse proxy (manual upstream)")
         print(" 2. Request / install Let's Encrypt TLS (existing site)")
         print(" 3. Link an existing VLESS / VMess / Trojan WS inbound")
-        print(" 4. Back")
+        print(" 4. Repair HTTPS / Xray port conflict (preserve accounts)")
+        print(" 5. Back")
         choice = input("\nSelect: ").strip()
-        if choice == "4":
+        if choice == "5":
             return
         if choice == "1":
             nginx_domain_setup()
@@ -5457,6 +5594,9 @@ def nginx_domain_menu():
             nginx_domain_issue_tls()
         elif choice == "3":
             nginx_link_protocol_inbound()
+        elif choice == "4":
+            repair_nginx_xray_ws_port_conflict()
+            pause()
         else:
             fail("Choose one of the listed options.")
 
@@ -5950,12 +6090,17 @@ def main():
     ap.add_argument("--traffic-sync", action="store_true", help="sync per-account traffic & enforce quotas, exit (cron)")
     ap.add_argument("--backup", action="store_true", help="create a verified configuration backup and exit (cron)")
     ap.add_argument("--check", action="store_true", help="health check of tools, core, folders and registry")
+    ap.add_argument("--repair-https", action="store_true", help="safely migrate a linked loopback WS inbound off port 443 and update Nginx")
     ap.add_argument("--version", action="version", version=f"MISTAH NEYMAR SUPER SCRIPT {VERSION}")
     args = ap.parse_args()
     DRY_RUN = args.dry_run
 
     if args.check:
         sys.exit(health_check())
+    if args.repair_https:
+        if not is_root():
+            sys.exit("--repair-https needs root.")
+        sys.exit(0 if repair_nginx_xray_ws_port_conflict() else 1)
     if args.backup:
         if not (is_root() or DRY_RUN):
             sys.exit("--backup needs root.")
