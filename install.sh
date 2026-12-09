@@ -4,7 +4,7 @@ set -Eeuo pipefail
 # MISTAH NEYMAR SUPER SCRIPT installer
 # Primary target: Ubuntu 24.04 LTS. Debian 12+ is best-effort.
 APP_NAME="MISTAH NEYMAR SUPER SCRIPT"
-APP_VERSION="3.0.1"
+APP_VERSION="3.0.2"
 INSTALL_DIR="/opt/mistah-neymar-super-script"
 APP_FILE="MISTAH_NEYMAR_SUPER_SCRIPT.py"
 BIN_FILE="/usr/local/bin/mistah-neymar"
