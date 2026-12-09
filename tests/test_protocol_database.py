@@ -21,7 +21,7 @@ class ProtocolAndDatabaseModuleTests(unittest.TestCase):
 
     def test_database_manager_is_available_from_dashboard(self):
         self.assertIn('"13": database_menu', SOURCE)
-        self.assertIn('(\"13\", \"Database Management (MariaDB)\")', SOURCE)
+        self.assertIn('(\\"13\\", \\"Database Management (MariaDB)\\")', SOURCE)
 
     def test_database_user_is_local_and_scoped_to_one_database(self):
         self.assertIn("'localhost' IDENTIFIED BY", SOURCE)
@@ -31,6 +31,14 @@ class ProtocolAndDatabaseModuleTests(unittest.TestCase):
     def test_database_credentials_are_not_written_to_registry_or_audit(self):
         self.assertIn("Save this password now. It is shown once and is not stored by this script.", SOURCE)
         self.assertIn('audit("database-create", f"database={dbname} user={username} host=localhost")', SOURCE)
+
+    def test_dashboard_ignores_default_example_domain(self):
+        self.assertIn('"example.com", "www.example.com"', SOURCE)
+        self.assertIn('names.update(d for d in load_domain_config().get("domains", [])', SOURCE)
+
+    def test_protocol_status_requires_every_inbound_port_to_listen(self):
+        self.assertIn('ports and all(p in open_ports for p in ports)', SOURCE)
+        self.assertNotIn('any(p in open_ports for p in ports)', SOURCE)
 
 
 if __name__ == "__main__":
