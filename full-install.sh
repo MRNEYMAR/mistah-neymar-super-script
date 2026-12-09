@@ -150,7 +150,7 @@ server {
 NGINX
 install -m 0644 "$TMP/nginx.conf" "/etc/nginx/sites-available/mistah-neymar-$DOMAIN.conf"
 ln -sfn "/etc/nginx/sites-available/mistah-neymar-$DOMAIN.conf" "/etc/nginx/sites-enabled/mistah-neymar-$DOMAIN.conf"
-rm -f /etc/nginx/sites-enabled/default
+if [[ -L /etc/nginx/sites-enabled/default || -f /etc/nginx/sites-enabled/default ]]; then\n  install -d -m 0700 "$BACKUPS/nginx-pre-mistah-neymar"\n  cp -a /etc/nginx/sites-enabled/default "$BACKUPS/nginx-pre-mistah-neymar/default.$(date -u +%Y%m%dT%H%M%SZ)"\n  rm -f /etc/nginx/sites-enabled/default\nfi
 nginx -t
 systemctl enable --now nginx
 systemctl reload nginx
