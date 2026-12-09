@@ -150,7 +150,11 @@ server {
 NGINX
 install -m 0644 "$TMP/nginx.conf" "/etc/nginx/sites-available/mistah-neymar-$DOMAIN.conf"
 ln -sfn "/etc/nginx/sites-available/mistah-neymar-$DOMAIN.conf" "/etc/nginx/sites-enabled/mistah-neymar-$DOMAIN.conf"
-if [[ -L /etc/nginx/sites-enabled/default || -f /etc/nginx/sites-enabled/default ]]; then\n  install -d -m 0700 "$BACKUPS/nginx-pre-mistah-neymar"\n  cp -a /etc/nginx/sites-enabled/default "$BACKUPS/nginx-pre-mistah-neymar/default.$(date -u +%Y%m%dT%H%M%SZ)"\n  rm -f /etc/nginx/sites-enabled/default\nfi
+if [[ -L /etc/nginx/sites-enabled/default || -f /etc/nginx/sites-enabled/default ]]; then
+  install -d -m 0700 "$BACKUPS/nginx-pre-mistah-neymar"
+  cp -a /etc/nginx/sites-enabled/default "$BACKUPS/nginx-pre-mistah-neymar/default.$(date -u +%Y%m%dT%H%M%SZ)"
+  rm -f /etc/nginx/sites-enabled/default
+fi
 nginx -t
 systemctl enable --now nginx
 systemctl reload nginx
@@ -187,6 +191,7 @@ except Exception:
 if d not in x.setdefault("domains",[]): x["domains"].append(d)
 if not x.get("primary"): x["primary"]=d
 x.setdefault("services",{})
+x["services"].update({"vless:vless-ws":d,"trojan:trojan-ws":d,"vmess:vmess-ws":d})
 x["updated_at"]=datetime.datetime.now().isoformat(timespec="seconds")
 fd,t=tempfile.mkstemp(dir=os.path.dirname(p))
 with os.fdopen(fd,"w") as f: json.dump(x,f,indent=2); f.write("\n")
