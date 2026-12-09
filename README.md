@@ -6,7 +6,7 @@ A root-operated VPS control center for SSH accounts, Xray/V2Ray proxy accounts, 
 
 ## Install
 
-The installer downloads the application from the repository's `main` branch by default. The current v3.0.1 development build is available on `main`; use:
+The installer downloads the application from the repository's `main` branch by default. The current v3.0.2 release is available on `main`; use:
 
 ```bash
 wget -O install.sh "https://raw.githubusercontent.com/MRNEYMAR/mistah-neymar-super-script/main/install.sh" \
@@ -32,6 +32,7 @@ Review the installer before running it on a production server. Back up existing 
 sudo mistah-neymar
 sudo mistah-neymar --check
 sudo mistah-neymar --version
+sudo mistah-neymar --repair-https
 sudo mistah-neymar --backup
 sudo mistah-neymar --sweep
 sudo mistah-neymar --traffic-sync
@@ -77,7 +78,7 @@ The Nginx manager can:
 
 For Let's Encrypt HTTP-01, the domain must resolve to this VPS (or be correctly routed through a supported proxy), inbound TCP port 80 must be reachable from the public Internet, and the email address must be valid. HTTPS service also requires TCP port 443 to reach the VPS. Nginx and Certbot are installed by the installer, but certificate issuance is a separate, confirmed action inside the panel.
 
-The protocol linker refuses to publish an inbound unless it listens on loopback. It does not silently change an existing Xray/V2Ray inbound.
+The protocol linker refuses to publish an inbound unless it listens on loopback. The explicit `--repair-https` migration detects a registered loopback plain-WebSocket service, selects an unused local port in 10000-19999, preserves its tag, clients and path, updates only the matching Nginx upstream, validates/restarts Xray and validates/reloads Nginx, and attempts rollback if either side fails. It requires root and interactive confirmation; it does not run automatically during installation.
 
 ### Client share-link safety
 
@@ -96,7 +97,7 @@ Some modules depend on the installed operating system, core version, firewall ba
 The GitHub Actions workflow runs on Ubuntu 24.04 and checks:
 - Python source syntax compilation.
 - Bash installer syntax.
-- Offline unit tests for domain validation and generated VLESS/VMess/Trojan links.
+- Offline unit tests for domain validation, generated VLESS/VMess/Trojan links, and targeted Nginx WebSocket upstream rewriting.
 
 These automated checks do **not** perform a live installation, issue a real certificate, test Cloudflare credentials, or verify traffic through a provider firewall. A new VPS test is still required before production use.
 
