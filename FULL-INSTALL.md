@@ -11,7 +11,7 @@ Connect to the VPS, become root, then run:
 
 ```bash
 sudo -i
-wget -O full-install.sh "https://raw.githubusercontent.com/MRNEYMAR/mistah-neymar-super-script/feature/alpha6-style-full-installer/full-install.sh"
+wget -O full-install.sh "https://raw.githubusercontent.com/MRNEYMAR/mistah-neymar-super-script/main/full-install.sh"
 chmod +x full-install.sh
 ./full-install.sh
 ```
