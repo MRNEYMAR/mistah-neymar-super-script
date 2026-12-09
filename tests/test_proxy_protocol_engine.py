@@ -4,7 +4,7 @@ import json
 import pathlib
 import unittest
 from unittest.mock import patch
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import urlparse, parse_qs, unquote
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -103,7 +103,7 @@ class ProxyProtocolEngineTests(unittest.TestCase):
         parsed = urlparse(uri)
         self.assertEqual(parsed.scheme, "trojan")
         self.assertEqual(parsed.port, 23458)
-        self.assertEqual(parsed.username, "p@ss:word")
+        self.assertEqual(unquote(parsed.username), "p@ss:word")
 
 
 if __name__ == "__main__":
