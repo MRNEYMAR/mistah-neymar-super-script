@@ -1255,12 +1255,13 @@ def protocol_runtime_status(core, cfg_ok, cfg, open_ports, ss_ok, reg):
             if svc_st != "active":
                 st = "Stopped"
                 det = f"{core['kind']} service {svc_st}"
-            elif any(p in open_ports for p in ports):
+            elif ports and all(p in open_ports for p in ports):
                 st = "Verified"
                 det = f"{core['kind']} listening ({len(ibs)} inbound)"
             else:
+                missing = [str(p) for p in ports if p not in open_ports]
                 st = "Unavailable"
-                det = f"service active, port {port_s} not listening"
+                det = f"service active, not listening on port(s) {','.join(missing) or port_s}"
         rows.append({
             "label": title,
             "status": st,
@@ -1285,10 +1286,11 @@ def protocol_runtime_status(core, cfg_ok, cfg, open_ports, ss_ok, reg):
             ports = [d["port"] for d in ws_ibs if isinstance(d["port"], int)]
             if core.get("service_state") != "active":
                 st, det = "Stopped", f"port {','.join(map(str, ports))}"
-            elif any(p in open_ports for p in ports):
+            elif ports and all(p in open_ports for p in ports):
                 st, det = "Verified", f"port {','.join(map(str, ports))} path={ws_ibs[0]['ws_path']}"
             else:
-                st, det = "Unavailable", "port not listening"
+                missing = [str(p) for p in ports if p not in open_ports]
+                st, det = "Unavailable", f"port(s) not listening: {','.join(missing) or 'unknown'}"
         rows.append({
             "label": title,
             "status": st,
@@ -1339,7 +1341,9 @@ def _cpu_name():
 
 
 def _web_names():
+    """Return configured public web names, excluding Nginx's example placeholders."""
     names = set()
+    placeholders = {"example.com", "www.example.com", "localhost", "_"}
     for conf in ("/etc/nginx/sites-enabled", "/etc/nginx/conf.d", "/etc/apache2/sites-enabled", "/etc/caddy"):
         if os.path.isdir(conf):
             for root, _, files in os.walk(conf):
@@ -1352,10 +1356,19 @@ def _web_names():
                     except OSError:
                         continue
                     content = read_text(fpath)
-                    for match in re.findall(r"(?:server_name|ServerName|ServerAlias)\s+([^;\n{}]+)", content):
-                        names.update(n for n in match.split() if "." in n)
+                    for match in re.findall(r"(?:server_name|ServerName|ServerAlias)\\s+([^;\\n{}]+)", content):
+                        for candidate in match.split():
+                            name = candidate.strip().rstrip(".").lower()
+                            if name in placeholders or name.startswith("*."):
+                                continue
+                            if _valid_domain_name(name):
+                                names.add(name)
+    # Include domains registered in the application even before a web-server site exists.
+    try:
+        names.update(d for d in load_domain_config().get("domains", []) if _valid_domain_name(d))
+    except Exception:
+        pass
     return ", ".join(sorted(names))
-
 
 def dashboard():
     header("LIVE VPS DASHBOARD")
