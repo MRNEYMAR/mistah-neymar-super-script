@@ -23,7 +23,7 @@ domain=$(sed -n 's/^domain=//p' "$MARKER" | head -n 1)
 [[ "$domain" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$ ]] || fail "invalid domain in install marker."
 [[ -x "$CLI" && -f "$SOURCE_DIR/nginx/mistah-neymar.conf.in" ]] || fail "updated CLI or Nginx template is missing."
 systemctl is-active --quiet nginx.service || fail "Nginx is not active; no changes made."
-systemctl is-active --quiet mistah_neymar-xray.service || fail "Xray is not active; no changes made."
+systemctl is-active --quiet mistah-neymar-xray.service || fail "Xray is not active; no changes made."
 
 if grep -Fxq 'trojan_ws=1' "$MARKER" && grep -Fq 'location = /trojan-ws' "$SITE"; then
   echo "Trojan WebSocket on TLS/443 is already configured; no changes made."
@@ -75,7 +75,7 @@ rollback() {
     cp -a -- "$backup/files/INSTALL_INFO" "$MARKER"
     /usr/sbin/nginx -t >/dev/null 2>&1
     systemctl reload nginx.service >/dev/null 2>&1 || systemctl restart nginx.service >/dev/null 2>&1
-    systemctl restart mistah_neymar-xray.service >/dev/null 2>&1
+    systemctl restart mistah-neymar-xray.service >/dev/null 2>&1
     set -e
     echo "Rollback attempted; inspect Nginx/Xray service state and $backup." >&2
   fi
@@ -121,7 +121,7 @@ systemctl reload nginx.service
   --output "$XRAY_CONFIG" --vless-port 10001 --trojan-port 10002 \
   --legacy-trojan-port 8443 --api-port 10085 --xray-bin /usr/local/bin/xray --apply
 systemctl is-active --quiet nginx.service || fail "Nginx stopped after applying the route."
-systemctl is-active --quiet mistah_neymar-xray.service || fail "Xray stopped after adding Trojan WS."
+systemctl is-active --quiet mistah-neymar-xray.service || fail "Xray stopped after adding Trojan WS."
 
 # Verify public TLS termination and the WebSocket upgrade locally, using the real domain SNI.
 python3 - "$domain" <<'PY'
