@@ -106,7 +106,7 @@ if (( UPGRADE )); then
   [[ ${EUID} -eq 0 ]] || fail "Run upgrade as root: sudo bash quick-install.sh --upgrade"
   MARKER=/opt/mistah-neymar/INSTALL_INFO
   [[ -f "$MARKER" ]] || fail "No managed ISPbandits install marker at $MARKER."
-  grep -Fxq 'managed_by=ISPbandits-Dev-install.sh' "$MARKER" || fail "The existing install marker is not recognized."
+  grep -Fxq 'managed_by=MISTAH-NEYMAR-install.sh' "$MARKER" || fail "The existing install marker is not recognized."
   grep -Fxq 'database_path=/var/lib/mistah-neymar/database.db' "$MARKER" || fail "The existing database path is not the supported managed path."
   [[ -r /etc/os-release ]] || fail "Cannot detect this operating system."
   # shellcheck disable=SC1091
@@ -127,7 +127,7 @@ if (( UPGRADE )); then
   cleanup_upgrade() { [[ -z "$TMP_DIR" ]] || rm -rf -- "$TMP_DIR"; }
   trap cleanup_upgrade EXIT
   if [[ ! -f "$SOURCE_DIR/install.sh" || ! -f "$SOURCE_DIR/pyproject.toml" ]]; then
-    TMP_DIR=$(mktemp -d /tmp/mistah_neymar-quick-upgrade.XXXXXX)
+    TMP_DIR=$(mktemp -d /tmp/mistah-neymar-quick-upgrade.XXXXXX)
     command -v curl >/dev/null 2>&1 || fail "curl is required to fetch the pinned source archive."
     curl -fL --retry 3 --proto '=https' --tlsv1.2 "$REPO_ARCHIVE" -o "$TMP_DIR/source.tar.gz"
     verify_source_archive "$TMP_DIR/source.tar.gz" || fail "Downloaded source archive failed safety validation."
@@ -145,7 +145,7 @@ fi
 # recheck; it must not reissue certificates, overwrite config, or touch SQLite.
 EXISTING_MARKER=/opt/mistah-neymar/INSTALL_INFO
 if [[ -f "$EXISTING_MARKER" ]] &&
-   grep -Fxq 'managed_by=ISPbandits-Dev-install.sh' "$EXISTING_MARKER" &&
+   grep -Fxq 'managed_by=MISTAH-NEYMAR-install.sh' "$EXISTING_MARKER" &&
    grep -Fxq 'version=1.0.0-alpha.6' "$EXISTING_MARKER" &&
    grep -Fxq 'full_xray=1' "$EXISTING_MARKER"; then
   [[ ${EUID} -eq 0 ]] || fail "Run the existing-install health check as root."
@@ -159,7 +159,7 @@ if [[ -f "$EXISTING_MARKER" ]] &&
   cleanup_rerun() { [[ -z "$TMP_DIR" ]] || rm -rf -- "$TMP_DIR"; }
   trap cleanup_rerun EXIT
   if [[ ! -f "$SOURCE_DIR/install.sh" || ! -f "$SOURCE_DIR/pyproject.toml" ]]; then
-    TMP_DIR=$(mktemp -d /tmp/mistah_neymar-quick-rerun.XXXXXX)
+    TMP_DIR=$(mktemp -d /tmp/mistah-neymar-quick-rerun.XXXXXX)
     command -v curl >/dev/null 2>&1 || fail "curl is required to fetch the pinned source archive."
     curl -fL --retry 3 --proto '=https' --tlsv1.2 "$REPO_ARCHIVE" -o "$TMP_DIR/source.tar.gz"
     verify_source_archive "$TMP_DIR/source.tar.gz" || fail "Downloaded source archive failed safety validation."
@@ -288,7 +288,7 @@ cleanup() {
 }
 trap cleanup EXIT
 if [[ ! -f "$SOURCE_DIR/install.sh" || ! -f "$SOURCE_DIR/pyproject.toml" ]]; then
-  TMP_DIR=$(mktemp -d /tmp/mistah_neymar-quick-install.XXXXXX)
+  TMP_DIR=$(mktemp -d /tmp/mistah-neymar-quick-install.XXXXXX)
   curl -fL --retry 3 --proto '=https' --tlsv1.2 "$REPO_ARCHIVE" -o "$TMP_DIR/source.tar.gz"
   mkdir "$TMP_DIR/source"
   verify_source_archive "$TMP_DIR/source.tar.gz" || fail "Downloaded source archive failed safety validation."
