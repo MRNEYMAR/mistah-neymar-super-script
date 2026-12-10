@@ -35,7 +35,7 @@ jobs:
       - name: Check shell syntax
         run: bash -n install.sh quick-install.sh full-install.sh replace-legacy.sh scripts/refresh-tls.sh
       - name: Validate installer check mode
-        run: ./install.sh --check
+        run: bash install.sh --check
 
   distro-source-check:
     name: Installer source checks on ${{ matrix.image }}
