@@ -1,0 +1,7 @@
+[Unit]
+Description=Collect MISTAH NEYMAR Xray per-user traffic counters
+After=mistah_neymar-xray.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/mistah_neymar collect --xray-only
