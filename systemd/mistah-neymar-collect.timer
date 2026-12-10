@@ -5,7 +5,7 @@ Description=Collect MISTAH NEYMAR Xray traffic each minute
 OnBootSec=2min
 OnUnitActiveSec=1min
 Persistent=true
-Unit=mistah_neymar-collect.service
+Unit=mistah-neymar-collect.service
 
 [Install]
 WantedBy=timers.target
