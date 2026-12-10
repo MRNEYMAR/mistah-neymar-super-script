@@ -562,7 +562,7 @@ def _print_connection_details(username: str, credentials: list[dict[str, str]],
         if host:
             summary.append(("Server", host))
             summary.append(("Server IP", ", ".join(addresses) if addresses else "DNS lookup unavailable"))
-        card("NEVERBANDITS  |  ACCOUNT READY", summary)
+        card("MISTAH NEYMAR  |  ACCOUNT READY", summary)
 
     if has_ssh:
         if host and _ssh_http_ready():
