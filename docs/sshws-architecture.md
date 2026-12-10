@@ -4,7 +4,7 @@
 
 - Android clients such as HTTP Custom connect to the VPS on public TCP port 80 and send the legacy Nginx Bandit-style HTTP payload.
 - The dedicated `mistah-neymar-ssh-http.service` listener consumes the payload, returns the legacy `101 Switching Protocols` response, then relays the SSH byte stream to the existing OpenSSH daemon at `127.0.0.1:<effective-sshd-port>`.
-- The relay is not a general-purpose CONNECT proxy. It has no arbitrary destination option, applies per-IP and global connection limits, bounds/time-limits the initial payload, and runs as the restricted `ispbd-ws` service account with only the capability needed to bind port 80.
+- The relay is not a general-purpose CONNECT proxy. It has no arbitrary destination option, applies per-IP and global connection limits, bounds/time-limits the initial payload, and runs as the restricted `mistah-neymar-ws` service account with only the capability needed to bind port 80.
 - SSH is advertised only on TCP 80. MISTAH NEYMAR no longer exposes SSH on 443 or prints a WSS option. SSH still uses OpenSSH authentication and encryption; clients should verify the SSH host key.
 - Nginx listens on TLS port 443 and routes `/vless` and `/trojan-ws` to separate loopback Xray inbounds. The alpha-6 Trojan migration is independent of this SSH transport migration; it keeps the old 8443 listener temporarily for existing clients.
 
