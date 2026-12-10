@@ -310,9 +310,9 @@ if [[ "$MODE" == letsencrypt ]]; then
 fi
 apt-get update
 if [[ "$MODE" == letsencrypt ]]; then
-  apt-get install -y ca-certificates curl tar python3 unzip openssl certbot
+  apt-get install -y ca-certificates curl tar python3 unzip openssl iproute2 certbot
 else
-  apt-get install -y ca-certificates curl tar python3 unzip openssl
+  apt-get install -y ca-certificates curl tar python3 unzip openssl iproute2
 fi
 
 if [[ "$MODE" == letsencrypt ]]; then
