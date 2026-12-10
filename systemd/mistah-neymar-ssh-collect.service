@@ -1,0 +1,13 @@
+[Unit]
+Description=Collect full MISTAH NEYMAR Xray and SSH traffic and enforce quotas
+Requires=mistah_neymar-ssh-meter.service
+After=mistah_neymar-ssh-meter.service mistah_neymar-xray.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+WorkingDirectory=/opt/mistah-neymar
+ExecStart=/usr/local/bin/mistah_neymar --db /var/lib/mistah-neymar/database.db collect --enforce-quotas
+TimeoutStartSec=45
+UMask=0077
