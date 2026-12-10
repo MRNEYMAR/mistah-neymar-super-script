@@ -109,7 +109,7 @@ verify_full_runtime_health() {
   wait_for_tcp_listener "Nginx TLS frontend" 127.0.0.1 443
   required_service_active mistah-neymar-ssh-http.service "HTTP Custom SSH relay"
   wait_for_tcp_listener "HTTP Custom SSH relay" 127.0.0.1 80
-  required_service_active mistah_neymar-xray.service "Xray core"
+  required_service_active mistah-neymar-xray.service "Xray core"
   if ! /usr/local/bin/xray api statsquery --server=127.0.0.1:10085 >/dev/null 2>&1; then
     fail "Xray StatsService API health check failed at 127.0.0.1:10085."
   fi
@@ -123,7 +123,7 @@ verify_full_runtime_health() {
 }
 
 verify_managed_full_rerun() {
-  grep -Fxq 'managed_by=ISPbandits-Dev-install.sh' "$MARKER" || fail "Install marker is not recognized; refusing full-install rerun."
+  grep -Fxq 'managed_by=MISTAH-NEYMAR-install.sh' "$MARKER" || fail "Install marker is not recognized; refusing full-install rerun."
   grep -Fxq 'version=1.0.0-alpha.6' "$MARKER" || fail "Install version is not eligible for this idempotent full-install rerun."
   grep -Fxq "database_path=$DB_PATH" "$MARKER" || fail "Managed database path does not match; refusing full-install rerun."
   grep -Fxq 'full_xray=1' "$MARKER" || fail "Install marker does not describe a full deployment."
@@ -148,7 +148,7 @@ verify_managed_full_rerun() {
   [[ "$SSH_TARGET_PORT" =~ ^[0-9]+$ ]] && (( SSH_TARGET_PORT >= 1 && SSH_TARGET_PORT <= 65535 )) ||
     fail "Install marker has an invalid SSH backend port."
   [[ -f /etc/systemd/system/mistah-neymar-ssh-http.service &&
-     -f /etc/systemd/system/mistah_neymar-xray.service ]] || fail "Managed service unit files are missing."
+     -f /etc/systemd/system/mistah-neymar-xray.service ]] || fail "Managed service unit files are missing."
   /usr/sbin/nginx -t || fail "Existing MISTAH NEYMAR Nginx configuration failed nginx -t; it was not restarted."
   if ! systemctl enable --now nginx.service; then
     fail "Nginx could not be enabled/started during safe rerun. Inspect: systemctl status nginx.service --no-pager -l"
@@ -195,7 +195,7 @@ done
 MANAGED_FULL_RERUN=0
 if [[ "$FULL" == 1 && "$UPGRADE" == 0 && "$CHECK_ONLY" == 0 && "$PREFLIGHT_ONLY" == 0 &&
       -f "$PREFIX/INSTALL_INFO" ]] &&
-   grep -Fxq 'managed_by=ISPbandits-Dev-install.sh' "$PREFIX/INSTALL_INFO" &&
+   grep -Fxq 'managed_by=MISTAH-NEYMAR-install.sh' "$PREFIX/INSTALL_INFO" &&
    grep -Fxq 'version=1.0.0-alpha.6' "$PREFIX/INSTALL_INFO" &&
    grep -Fxq 'full_xray=1' "$PREFIX/INSTALL_INFO"; then
   MANAGED_FULL_RERUN=1
@@ -417,10 +417,10 @@ PY
     fail "A managed CLI/menu path already exists; refusing to overwrite it."
   [[ ! -e /etc/mistah-neymar && ! -e /usr/local/bin/xray && ! -e /usr/local/sbin/mistah-neymar-refresh-tls ]] ||
     fail "Existing Xray/MISTAH NEYMAR files were found; full install requires a fresh VPS."
-  for unit in mistah-neymar-ssh-http.service mistah_neymar-xray.service mistah_neymar-tls-refresh.service \
-              mistah_neymar-tls-refresh.timer mistah_neymar-expire.service mistah_neymar-expire.timer \
-              mistah_neymar-collect.service mistah_neymar-collect.timer mistah_neymar-ssh-meter.service \
-              mistah_neymar-ssh-meter.timer mistah_neymar-ssh-collect.service mistah_neymar-ssh-collect.timer; do
+  for unit in mistah-neymar-ssh-http.service mistah-neymar-xray.service mistah-neymar-tls-refresh.service \
+              mistah-neymar-tls-refresh.timer mistah-neymar-expire.service mistah-neymar-expire.timer \
+              mistah-neymar-collect.service mistah-neymar-collect.timer mistah-neymar-ssh-meter.service \
+              mistah-neymar-ssh-meter.timer mistah-neymar-ssh-collect.service mistah-neymar-ssh-collect.timer; do
     [[ ! -e "/etc/systemd/system/$unit" ]] || fail "Existing managed unit found (/etc/systemd/system/$unit); refusing to adopt it."
   done
   id xray >/dev/null 2>&1 && fail "System user xray already exists; refusing to reuse it."
@@ -471,7 +471,7 @@ DEPLOY_TROJAN_WS=$FULL
 DEPLOY_TROJAN_LEGACY=0
 if [[ "$UPGRADE" == 1 ]]; then
   [[ -f "$MARKER" ]] || fail "No installer marker at $MARKER; refusing to upgrade an unknown installation."
-  grep -Fxq 'managed_by=ISPbandits-Dev-install.sh' "$MARKER" || fail "Install marker is not recognized."
+  grep -Fxq 'managed_by=MISTAH-NEYMAR-install.sh' "$MARKER" || fail "Install marker is not recognized."
   grep -Fxq "database_path=$DB_PATH" "$MARKER" || fail "Requested database path differs from the installed path."
   grep -Eq '^version=1\.0\.0-alpha\.(2|3|4|5|6)$' "$MARKER" || fail "This release changes network topology. Upgrade from an unrecognized alpha is unsupported; install on a fresh VPS."
   DEPLOY_FULL=$(sed -n 's/^full_xray=//p' "$MARKER" | head -n1)
@@ -499,7 +499,7 @@ if [[ "$UPGRADE" == 1 ]]; then
   if [[ -e "$MENU_WRAPPER" || -L "$MENU_WRAPPER" ]]; then
     [[ -f "$MENU_WRAPPER" && ! -L "$MENU_WRAPPER" ]] &&
       grep -Fq 'MISTAH NEYMAR managed menu wrapper' "$MENU_WRAPPER" ||
-      fail "Menu command path already exists and is not an ISPbandits-managed wrapper: $MENU_WRAPPER"
+      fail "Menu command path already exists and is not an MISTAH NEYMAR-managed wrapper: $MENU_WRAPPER"
   fi
 else
   [[ ! -e "$MARKER" && ! -e "$PREFIX/src/mistah_neymar" ]] || fail "An installation already exists at $PREFIX; use --upgrade only for a recognized managed installation."
@@ -520,18 +520,18 @@ deploy_xray() {
   [[ ! -e /etc/nginx/sites-available/mistah-neymar && ! -e /etc/nginx/sites-enabled/mistah-neymar ]] || fail "MISTAH NEYMAR Nginx site already exists; refusing to replace it."
   [[ ! -e /var/www/mistah-neymar-acme ]] || fail "MISTAH NEYMAR ACME webroot already exists; refusing to reuse it."
   id ispbd-ws >/dev/null 2>&1 && fail "System user ispbd-ws already exists; refusing to reuse it."
-  [[ ! -e /etc/systemd/system/mistah_neymar-xray.service &&
-     ! -e /etc/systemd/system/mistah_neymar-tls-refresh.service &&
-     ! -e /etc/systemd/system/mistah_neymar-tls-refresh.timer &&
-     ! -e /etc/systemd/system/mistah_neymar-expire.service &&
-     ! -e /etc/systemd/system/mistah_neymar-expire.timer &&
-     ! -e /etc/systemd/system/mistah_neymar-collect.service &&
-     ! -e /etc/systemd/system/mistah_neymar-collect.timer &&
+  [[ ! -e /etc/systemd/system/mistah-neymar-xray.service &&
+     ! -e /etc/systemd/system/mistah-neymar-tls-refresh.service &&
+     ! -e /etc/systemd/system/mistah-neymar-tls-refresh.timer &&
+     ! -e /etc/systemd/system/mistah-neymar-expire.service &&
+     ! -e /etc/systemd/system/mistah-neymar-expire.timer &&
+     ! -e /etc/systemd/system/mistah-neymar-collect.service &&
+     ! -e /etc/systemd/system/mistah-neymar-collect.timer &&
      ! -e /etc/systemd/system/mistah-neymar-ssh-http.service &&
-     ! -e /etc/systemd/system/mistah_neymar-ssh-meter.service &&
-     ! -e /etc/systemd/system/mistah_neymar-ssh-meter.timer &&
-     ! -e /etc/systemd/system/mistah_neymar-ssh-collect.service &&
-     ! -e /etc/systemd/system/mistah_neymar-ssh-collect.timer ]] || fail "An ISPbandits systemd unit already exists."
+     ! -e /etc/systemd/system/mistah-neymar-ssh-meter.service &&
+     ! -e /etc/systemd/system/mistah-neymar-ssh-meter.timer &&
+     ! -e /etc/systemd/system/mistah-neymar-ssh-collect.service &&
+     ! -e /etc/systemd/system/mistah-neymar-ssh-collect.timer ]] || fail "An MISTAH NEYMAR systemd unit already exists."
   [[ ! -e /usr/local/sbin/mistah-neymar-refresh-tls ]] || fail "TLS refresh executable already exists."
   getent group ispbd-ws >/dev/null 2>&1 && fail "Group ispbd-ws already exists; refusing to reuse it."
   getent group xray >/dev/null 2>&1 && fail "Group 'xray' already exists; refusing to reuse it."
@@ -558,7 +558,7 @@ deploy_xray() {
       ;;
     *) fail "Full Xray deployment currently supports x86_64 and arm64 only (found $(uname -m))." ;;
   esac
-  XRAY_TMP=$(mktemp -d /tmp/mistah_neymar-xray.XXXXXX)
+  XRAY_TMP=$(mktemp -d /tmp/mistah-neymar-xray.XXXXXX)
   curl -fsSL --retry 3 "https://github.com/XTLS/Xray-core/releases/download/v26.10.31/$asset" -o "$XRAY_TMP/$asset"
   printf '%s  %s\n' "$digest" "$XRAY_TMP/$asset" | sha256sum -c -
   unzip -q "$XRAY_TMP/$asset" xray -d "$XRAY_TMP/unpacked"
@@ -598,19 +598,19 @@ deploy_xray() {
 
   install -o root -g root -m 0750 "$SOURCE_DIR/scripts/refresh-tls.sh" /usr/local/sbin/mistah-neymar-refresh-tls
   XRAY_UNITS_INSTALLED=1
-  install -o root -g root -m 0644 "$SOURCE_DIR/systemd/mistah_neymar-xray.service" /etc/systemd/system/mistah_neymar-xray.service
-  install -o root -g root -m 0644 "$SOURCE_DIR/systemd/mistah_neymar-tls-refresh.service" /etc/systemd/system/mistah_neymar-tls-refresh.service
-  install -o root -g root -m 0644 "$SOURCE_DIR/systemd/mistah_neymar-tls-refresh.timer" /etc/systemd/system/mistah_neymar-tls-refresh.timer
-  install -o root -g root -m 0644 "$SOURCE_DIR/systemd/mistah_neymar-expire.service" /etc/systemd/system/mistah_neymar-expire.service
-  install -o root -g root -m 0644 "$SOURCE_DIR/systemd/mistah_neymar-expire.timer" /etc/systemd/system/mistah_neymar-expire.timer
-  install -o root -g root -m 0644 "$SOURCE_DIR/systemd/mistah_neymar-collect.service" /etc/systemd/system/mistah_neymar-collect.service
-  install -o root -g root -m 0644 "$SOURCE_DIR/systemd/mistah_neymar-collect.timer" /etc/systemd/system/mistah_neymar-collect.timer
+  install -o root -g root -m 0644 "$SOURCE_DIR/systemd/mistah-neymar-xray.service" /etc/systemd/system/mistah-neymar-xray.service
+  install -o root -g root -m 0644 "$SOURCE_DIR/systemd/mistah-neymar-tls-refresh.service" /etc/systemd/system/mistah-neymar-tls-refresh.service
+  install -o root -g root -m 0644 "$SOURCE_DIR/systemd/mistah-neymar-tls-refresh.timer" /etc/systemd/system/mistah-neymar-tls-refresh.timer
+  install -o root -g root -m 0644 "$SOURCE_DIR/systemd/mistah-neymar-expire.service" /etc/systemd/system/mistah-neymar-expire.service
+  install -o root -g root -m 0644 "$SOURCE_DIR/systemd/mistah-neymar-expire.timer" /etc/systemd/system/mistah-neymar-expire.timer
+  install -o root -g root -m 0644 "$SOURCE_DIR/systemd/mistah-neymar-collect.service" /etc/systemd/system/mistah-neymar-collect.service
+  install -o root -g root -m 0644 "$SOURCE_DIR/systemd/mistah-neymar-collect.timer" /etc/systemd/system/mistah-neymar-collect.timer
   if (( SSH_METER )); then
     SSH_METER_UNITS_INSTALLED=1
-    install -o root -g root -m 0644 "$SOURCE_DIR/systemd/mistah_neymar-ssh-meter.service" /etc/systemd/system/mistah_neymar-ssh-meter.service
-    install -o root -g root -m 0644 "$SOURCE_DIR/systemd/mistah_neymar-ssh-meter.timer" /etc/systemd/system/mistah_neymar-ssh-meter.timer
-    install -o root -g root -m 0644 "$SOURCE_DIR/systemd/mistah_neymar-ssh-collect.service" /etc/systemd/system/mistah_neymar-ssh-collect.service
-    install -o root -g root -m 0644 "$SOURCE_DIR/systemd/mistah_neymar-ssh-collect.timer" /etc/systemd/system/mistah_neymar-ssh-collect.timer
+    install -o root -g root -m 0644 "$SOURCE_DIR/systemd/mistah-neymar-ssh-meter.service" /etc/systemd/system/mistah-neymar-ssh-meter.service
+    install -o root -g root -m 0644 "$SOURCE_DIR/systemd/mistah-neymar-ssh-meter.timer" /etc/systemd/system/mistah-neymar-ssh-meter.timer
+    install -o root -g root -m 0644 "$SOURCE_DIR/systemd/mistah-neymar-ssh-collect.service" /etc/systemd/system/mistah-neymar-ssh-collect.service
+    install -o root -g root -m 0644 "$SOURCE_DIR/systemd/mistah-neymar-ssh-collect.timer" /etc/systemd/system/mistah-neymar-ssh-collect.timer
   fi
 
   WEBSOCKIFY_USER_CREATED=1
@@ -681,19 +681,19 @@ deploy_xray() {
     systemctl enable --now certbot.timer
   fi
   XRAY_SERVICE_ENABLED=1
-  if ! systemctl enable --now mistah_neymar-xray.service; then
-    fail "Xray core could not be enabled and started. Inspect: systemctl status mistah_neymar-xray.service --no-pager -l"
+  if ! systemctl enable --now mistah-neymar-xray.service; then
+    fail "Xray core could not be enabled and started. Inspect: systemctl status mistah-neymar-xray.service --no-pager -l"
   fi
-  systemctl enable --now mistah_neymar-tls-refresh.timer
-  systemctl enable --now mistah_neymar-expire.timer
+  systemctl enable --now mistah-neymar-tls-refresh.timer
+  systemctl enable --now mistah-neymar-expire.timer
   if (( SSH_METER )); then
-    systemctl disable --now mistah_neymar-collect.timer >/dev/null 2>&1 || true
-    systemctl start mistah_neymar-ssh-meter.service
+    systemctl disable --now mistah-neymar-collect.timer >/dev/null 2>&1 || true
+    systemctl start mistah-neymar-ssh-meter.service
     "$WRAPPER" collect --enforce-quotas
-    systemctl enable --now mistah_neymar-ssh-meter.timer mistah_neymar-ssh-collect.timer
-    systemctl is-active --quiet mistah_neymar-ssh-meter.timer || fail "Experimental SSH meter timer did not become active."
+    systemctl enable --now mistah-neymar-ssh-meter.timer mistah-neymar-ssh-collect.timer
+    systemctl is-active --quiet mistah-neymar-ssh-meter.timer || fail "Experimental SSH meter timer did not become active."
   else
-    systemctl enable --now mistah_neymar-collect.timer
+    systemctl enable --now mistah-neymar-collect.timer
   fi
   verify_full_runtime_health
   echo "MISTAH NEYMAR full deployment passed independent service and listener checks. VLESS/Trojan checks confirm their loopback listeners only; external client authentication/connectivity still requires acceptance testing."
@@ -799,24 +799,24 @@ cleanup() {
     fi
     systemctl daemon-reload >/dev/null 2>&1 || true
     if (( XRAY_SERVICE_ENABLED )); then
-      systemctl disable --now mistah_neymar-tls-refresh.timer mistah_neymar-expire.timer mistah_neymar-collect.timer mistah_neymar-ssh-meter.timer mistah_neymar-ssh-collect.timer mistah_neymar-xray.service >/dev/null 2>&1 || true
+      systemctl disable --now mistah-neymar-tls-refresh.timer mistah-neymar-expire.timer mistah-neymar-collect.timer mistah-neymar-ssh-meter.timer mistah-neymar-ssh-collect.timer mistah-neymar-xray.service >/dev/null 2>&1 || true
     fi
     if (( XRAY_UNITS_INSTALLED )); then
-      rm -f /etc/systemd/system/mistah_neymar-xray.service \
-            /etc/systemd/system/mistah_neymar-tls-refresh.service \
-            /etc/systemd/system/mistah_neymar-tls-refresh.timer \
-            /etc/systemd/system/mistah_neymar-expire.service \
-            /etc/systemd/system/mistah_neymar-expire.timer \
-            /etc/systemd/system/mistah_neymar-collect.service \
-            /etc/systemd/system/mistah_neymar-collect.timer \
+      rm -f /etc/systemd/system/mistah-neymar-xray.service \
+            /etc/systemd/system/mistah-neymar-tls-refresh.service \
+            /etc/systemd/system/mistah-neymar-tls-refresh.timer \
+            /etc/systemd/system/mistah-neymar-expire.service \
+            /etc/systemd/system/mistah-neymar-expire.timer \
+            /etc/systemd/system/mistah-neymar-collect.service \
+            /etc/systemd/system/mistah-neymar-collect.timer \
             /usr/local/sbin/mistah-neymar-refresh-tls
       systemctl daemon-reload >/dev/null 2>&1 || true
     fi
     if (( SSH_METER_UNITS_INSTALLED )); then
-      rm -f /etc/systemd/system/mistah_neymar-ssh-meter.service \
-            /etc/systemd/system/mistah_neymar-ssh-meter.timer \
-            /etc/systemd/system/mistah_neymar-ssh-collect.service \
-            /etc/systemd/system/mistah_neymar-ssh-collect.timer
+      rm -f /etc/systemd/system/mistah-neymar-ssh-meter.service \
+            /etc/systemd/system/mistah-neymar-ssh-meter.timer \
+            /etc/systemd/system/mistah-neymar-ssh-collect.service \
+            /etc/systemd/system/mistah-neymar-ssh-collect.timer
       systemctl daemon-reload >/dev/null 2>&1 || true
     fi
     if (( XRAY_FILES_INSTALLED )); then rm -rf /etc/mistah-neymar; fi
@@ -858,7 +858,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-STAGE_DIR=$(mktemp -d "$PREFIX/src/.mistah_neymar-stage.XXXXXX")
+STAGE_DIR=$(mktemp -d "$PREFIX/src/.mistah-neymar-stage.XXXXXX")
 cp -R "$SOURCE_DIR/src/mistah_neymar" "$STAGE_DIR/mistah_neymar"
 find "$STAGE_DIR/mistah_neymar" -type d -name __pycache__ -prune -exec rm -rf {} +
 find "$STAGE_DIR/mistah_neymar" -type d -exec chmod 0755 {} +
@@ -868,14 +868,14 @@ find "$STAGE_DIR/mistah_neymar" -type d -name __pycache__ -prune -exec rm -rf {}
 
 if [[ "$UPGRADE" == 1 ]]; then
   if command -v systemctl >/dev/null 2>&1; then
-    for unit in mistah_neymar-collect.timer mistah_neymar-ssh-collect.timer mistah_neymar-expire.timer mistah_neymar-ssh-meter.timer; do
+    for unit in mistah-neymar-collect.timer mistah-neymar-ssh-collect.timer mistah-neymar-expire.timer mistah-neymar-ssh-meter.timer; do
       if systemctl is-active --quiet "$unit"; then
         UPGRADE_TIMERS_ACTIVE+=("$unit")
         systemctl stop "$unit" || fail "Could not stop active writer timer $unit; aborting upgrade."
         systemctl is-active --quiet "$unit" && fail "Writer timer $unit remained active; aborting upgrade."
       fi
     done
-    for unit in mistah_neymar-collect.service mistah_neymar-ssh-collect.service mistah_neymar-expire.service mistah_neymar-ssh-meter.service; do
+    for unit in mistah-neymar-collect.service mistah-neymar-ssh-collect.service mistah-neymar-expire.service mistah-neymar-ssh-meter.service; do
       if systemctl is-active --quiet "$unit"; then
         systemctl stop "$unit" || fail "Could not stop active writer service $unit; aborting upgrade."
         systemctl is-active --quiet "$unit" && fail "Writer service $unit remained active; aborting upgrade."
@@ -985,7 +985,7 @@ if (( UPGRADE )) && [[ "$DEPLOY_FULL" == 1 && "$DEPLOY_TROJAN_WS" != 1 ]]; then
 fi
 
 cat > "$MARKER" <<EOF
-managed_by=ISPbandits-Dev-install.sh
+managed_by=MISTAH-NEYMAR-install.sh
 version=1.0.0-alpha.6
 database_path=$DB_PATH
 full_xray=$DEPLOY_FULL
