@@ -33,7 +33,7 @@ for p in \
   etc/systemd/system/mistah-neymar-sshws.service \
   etc/letsencrypt etc/motd \
   usr/local/bin/xray usr/local/bin/mistah-neymar usr/local/bin/mistah_neymar usr/local/bin/menu \
-  usr/local/etc/xray usr/local/share/xray \
+  usr/local/etc/xray usr/local/share/xray var/lib/xray home/xray \
   opt/mistah-neymar opt/mistah-neymar-super-script \
   var/lib/mistah-neymar var/backups/mistah-neymar root/mistah-neymar-backups; do
   [[ -e "/$p" || -L "/$p" ]] && PATHS+=("$p")
@@ -78,7 +78,7 @@ if (("${#NGINX_PACKAGES[@]}" > 0)); then
 fi
 
 rm -rf -- /etc/nginx /etc/veltrix /etc/mistah-neymar \
-  /usr/local/etc/xray /usr/local/share/xray \
+  /usr/local/etc/xray /usr/local/share/xray /var/lib/xray \
   /opt/mistah-neymar /opt/mistah-neymar-super-script \
   /var/lib/mistah-neymar /var/backups/mistah-neymar
 rm -f -- /usr/local/bin/xray /usr/local/bin/mistah-neymar \
