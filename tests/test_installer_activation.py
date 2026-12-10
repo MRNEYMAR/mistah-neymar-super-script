@@ -170,6 +170,7 @@ class InstallerActivationTests(unittest.TestCase):
                 "ISPBD_TLS_ENV": str(env_file),
                 "ISPBD_TLS_ROOT": str(tls_root),
                 "ISPBD_TLS_GROUP": str(os.getgid()),
+                "ISPBD_XRAY_SERVICE": "mistah-neymar-xray.service",
                 "SYSTEMCTL_LOG": str(systemctl_log),
                 "FAIL_MARKER": str(fail_marker),
                 "NGINX_LOG": str(nginx_log),
@@ -177,7 +178,7 @@ class InstallerActivationTests(unittest.TestCase):
             if sudo:
                 assignments = [f"{name}={value}" for name, value in env.items()
                                if name in {"PATH", "ISPBD_TLS_ENV", "ISPBD_TLS_ROOT", "ISPBD_TLS_GROUP",
-                                           "SYSTEMCTL_LOG", "FAIL_MARKER", "NGINX_LOG"}]
+                                           "SYSTEMCTL_LOG", "FAIL_MARKER", "NGINX_LOG", "ISPBD_XRAY_SERVICE"}]
                 command = [sudo, "-n", "env", *assignments, "bash", str(ROOT / "scripts" / "refresh-tls.sh")]
             else:
                 command = ["bash", str(ROOT / "scripts" / "refresh-tls.sh")]
