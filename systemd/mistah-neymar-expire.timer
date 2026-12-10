@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily MISTAH NEYMAR account expiry reconciliation
+
+[Timer]
+OnCalendar=*-*-* 00:15:00
+Persistent=true
+Unit=mistah_neymar-expire.service
+
+[Install]
+WantedBy=timers.target
