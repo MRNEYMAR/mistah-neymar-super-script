@@ -677,7 +677,7 @@ def _confirm_action(db_path: Path, phrase: str, prompt: str, *arguments: str) ->
 def _execute_reference_option(db_path: Path, key: str) -> tuple[str, str]:
     option = menu_actions.REFERENCE_MENU_BY_KEY.get(key)
     if option is None:
-        return "FAILED", f"Unknown Nevermore menu option: {key}"
+        return "FAILED", f"Unknown MISTAH NEYMAR menu option: {key}"
     if not option.dashboard:
         return "FAILED", f"{option.label} is not a displayed dashboard option."
     if not option.available or option.action is None:
