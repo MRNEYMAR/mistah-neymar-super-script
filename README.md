@@ -11,7 +11,7 @@
 <p align="center"><strong>One control plane. A steady pulse.</strong><br />
 HTTP Custom SSH · VLESS · Trojan WebSocket · SQLite · Unified traffic records</p>
 
-MISTAH NEYMAR combines Nevermore-style account creation and connection sheets with MISTAH NEYMAR's unified SQLite account lifecycle, Xray VLESS/Trojan identities, usage collection, backups, expiry processing, and optional experimental shared-quota enforcement.
+MISTAH NEYMAR combines Alpha-6-style account creation and connection sheets with MISTAH NEYMAR's unified SQLite account lifecycle, Xray VLESS/Trojan identities, usage collection, backups, expiry processing, and optional experimental shared-quota enforcement.
 
 > **Alpha warning:** The HTTP Custom SSH relay is being validated against the original Nginx Bandit port-80 flow. Authenticated Android-client login against MISTAH NEYMAR still needs real-device testing. Use a **fresh, disposable VPS** for new deployment. The optional OpenSSH traffic meter and shared lifetime quota remain experimental and are not validated for production billing or hard caps.
 
@@ -38,7 +38,7 @@ Use a fresh Ubuntu 22.04/24.04 or Debian 12/13 VPS with systemd, root access, an
 3. Allow inbound TCP **80 and 443** in the VPS/provider firewall. The installer does not change those rules. Keep your existing SSH admin port reachable; MISTAH NEYMAR does not change it. Do not close 8443 on an upgraded server until all old Trojan clients have moved to 443.
 4. Use a Let's Encrypt certificate (recommended) or provide an existing certificate and matching key. A self-signed certificate is for testing only and must be explicitly trusted by clients.
 
-Do not run a full install on an existing NevermoreSSH/Nginx Bandit VPS or a host with an active Nginx site. The installer refuses occupied ports, active Nginx, non-default enabled Nginx sites, and extra `conf.d` files instead of replacing them.
+Do not run a full install on an existing legacy Nginx Bandit VPS or a host with an active Nginx site. The installer refuses occupied ports, active Nginx, non-default enabled Nginx sites, and extra `conf.d` files instead of replacing them.
 
 ## Quick install (fresh VPS)
 
@@ -80,7 +80,7 @@ The earlier `v1.0.0-alpha.1` full deployment has a different topology and cannot
 
 ## Replace the retired VELTRIX-era installation
 
-The Alpha-6 full installer is deliberately a fresh-host installer. It refuses to adopt an existing Nginx/Xray stack. For an intentional replacement on an existing Ubuntu 24.04 VPS, first review `replace-legacy.sh`. It creates a root-only rollback archive, then—only after the operator types `REPLACE LEGACY`—removes the old Nginx/Xray application stack so the Alpha-6 preflight can run. It does not edit OpenSSH configuration, change the SSH port, delete Linux SSH accounts, or modify provider firewall rules. The old VELTRIX application data is retained inside the backup archive, not migrated into the Alpha-6 SQLite database.
+The Alpha-6 full installer is deliberately a fresh-host installer. It refuses to adopt an existing Nginx/Xray stack. For an intentional replacement on an existing Ubuntu 24.04 VPS, first review `replace-legacy.sh`. It creates a root-only rollback archive, then—only after the operator types `REPLACE LEGACY`—removes the old Nginx/Xray application stack so the Alpha-6 preflight can run. It does not edit OpenSSH configuration, change the SSH port, delete Linux SSH accounts, or modify provider firewall rules. The previous application data is retained inside the backup archive, not migrated into the Alpha-6 SQLite database.
 
 Example for the current hostname:
 
