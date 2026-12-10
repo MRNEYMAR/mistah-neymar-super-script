@@ -1,0 +1,7 @@
+[Unit]
+Description=Refresh MISTAH NEYMAR Xray TLS certificate material
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/mistah-neymar-refresh-tls
