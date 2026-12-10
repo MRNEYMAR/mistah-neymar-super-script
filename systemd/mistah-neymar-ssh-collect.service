@@ -1,7 +1,7 @@
 [Unit]
 Description=Collect full MISTAH NEYMAR Xray and SSH traffic and enforce quotas
-Requires=mistah_neymar-ssh-meter.service
-After=mistah_neymar-ssh-meter.service mistah_neymar-xray.service
+Requires=mistah-neymar-ssh-meter.service
+After=mistah-neymar-ssh-meter.service mistah-neymar-xray.service
 
 [Service]
 Type=oneshot
