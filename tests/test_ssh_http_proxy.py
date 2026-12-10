@@ -95,7 +95,7 @@ class SSHHTTPProxyTests(unittest.IsolatedAsyncioTestCase):
     def test_systemd_unit_is_restricted_and_targets_loopback_sshd(self):
         unit = (Path(__file__).resolve().parents[1] / "systemd" /
                 "mistah-neymar-ssh-http.service.in").read_text(encoding="utf-8")
-        self.assertIn("User=ispbd-ws", unit)
+        self.assertIn("User=mistah-neymar-ws", unit)
         self.assertIn("CapabilityBoundingSet=CAP_NET_BIND_SERVICE", unit)
         self.assertIn("AmbientCapabilities=CAP_NET_BIND_SERVICE", unit)
         self.assertIn("--target-host 127.0.0.1", unit)
