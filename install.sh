@@ -129,7 +129,7 @@ verify_managed_full_rerun() {
   grep -Fxq 'full_xray=1' "$MARKER" || fail "Install marker does not describe a full deployment."
   grep -Fxq "domain=$DOMAIN" "$MARKER" || fail "Managed domain does not match; refusing full-install rerun."
   [[ -f "$DB_PATH" ]] || fail "Managed database is missing; no files were changed."
-  [[ -f "$WRAPPER" && -f "$NEVERBANDITS_WRAPPER" && -f "$MENU_WRAPPER" ]] || fail "Managed CLI/menu wrappers are missing; refusing partial repair."
+  [[ -f "$WRAPPER" && -f "$MISTAH_NEYMAR_WRAPPER" && -f "$MENU_WRAPPER" ]] || fail "Managed CLI/menu wrappers are missing; refusing partial repair."
   [[ -f /etc/nginx/sites-available/mistah-neymar &&
      -L /etc/nginx/sites-enabled/mistah-neymar &&
      "$(readlink -f /etc/nginx/sites-enabled/mistah-neymar)" == /etc/nginx/sites-available/mistah-neymar ]] ||
@@ -281,7 +281,7 @@ BACKUP_DIR=$(realpath -m "$BACKUP_DIR")
 case "$PREFIX" in /|/opt|/usr|/home|/var|/etc|/tmp) fail "Unsafe application prefix: $PREFIX" ;; esac
 MARKER="$PREFIX/INSTALL_INFO"
 WRAPPER="$BIN_DIR/mistah_neymar"
-NEVERBANDITS_WRAPPER="$BIN_DIR/mistah-neymar"
+MISTAH_NEYMAR_WRAPPER="$BIN_DIR/mistah-neymar"
 MENU_WRAPPER="$BIN_DIR/menu"
 
 if ! command -v python3 >/dev/null 2>&1; then
@@ -424,9 +424,9 @@ PY
     [[ ! -e "/etc/systemd/system/$unit" ]] || fail "Existing managed unit found (/etc/systemd/system/$unit); refusing to adopt it."
   done
   id xray >/dev/null 2>&1 && fail "System user xray already exists; refusing to reuse it."
-  id ispbd-ws >/dev/null 2>&1 && fail "System user ispbd-ws already exists; refusing to reuse it."
+  id mistah-neymar-ws >/dev/null 2>&1 && fail "System user mistah-neymar-ws already exists; refusing to reuse it."
   getent group xray >/dev/null 2>&1 && fail "Group xray already exists; refusing to reuse it."
-  getent group ispbd-ws >/dev/null 2>&1 && fail "Group ispbd-ws already exists; refusing to reuse it."
+  getent group mistah-neymar-ws >/dev/null 2>&1 && fail "Group mistah-neymar-ws already exists; refusing to reuse it."
   if (( CERTBOT_STANDALONE )); then
     for hook in /etc/letsencrypt/renewal-hooks/pre/mistah-neymar-stop-nginx \
                 /etc/letsencrypt/renewal-hooks/post/mistah-neymar-start-nginx \
@@ -459,7 +459,7 @@ fi
 
 MARKER="$PREFIX/INSTALL_INFO"
 WRAPPER="$BIN_DIR/mistah_neymar"
-NEVERBANDITS_WRAPPER="$BIN_DIR/mistah-neymar"
+MISTAH_NEYMAR_WRAPPER="$BIN_DIR/mistah-neymar"
 MENU_WRAPPER="$BIN_DIR/menu"
 DEPLOY_FULL=$FULL
 DEPLOY_SSH_METER=$SSH_METER
@@ -495,7 +495,7 @@ if [[ "$UPGRADE" == 1 ]]; then
   if [[ "$DEPLOY_SSH_METER" == 1 && "$DEPLOY_FULL" != 1 ]]; then fail "Install marker has inconsistent meter deployment state."; fi
   [[ -f "$DB_PATH" ]] || fail "Installed database is missing; refusing an in-place upgrade."
   [[ -f "$WRAPPER" ]] && grep -Fq 'MISTAH NEYMAR managed wrapper' "$WRAPPER" || fail "Managed CLI wrapper is missing or has been replaced."
-  [[ -f "$NEVERBANDITS_WRAPPER" ]] && grep -Fq 'MISTAH NEYMAR managed wrapper' "$NEVERBANDITS_WRAPPER" || fail "MISTAH NEYMAR CLI wrapper is missing or has been replaced."
+  [[ -f "$MISTAH_NEYMAR_WRAPPER" ]] && grep -Fq 'MISTAH NEYMAR managed wrapper' "$MISTAH_NEYMAR_WRAPPER" || fail "MISTAH NEYMAR CLI wrapper is missing or has been replaced."
   if [[ -e "$MENU_WRAPPER" || -L "$MENU_WRAPPER" ]]; then
     [[ -f "$MENU_WRAPPER" && ! -L "$MENU_WRAPPER" ]] &&
       grep -Fq 'MISTAH NEYMAR managed menu wrapper' "$MENU_WRAPPER" ||
@@ -505,7 +505,7 @@ else
   [[ ! -e "$MARKER" && ! -e "$PREFIX/src/mistah_neymar" ]] || fail "An installation already exists at $PREFIX; use --upgrade only for a recognized managed installation."
   [[ ! -e "$DB_PATH" ]] || fail "Database path already exists: $DB_PATH. Refusing to overwrite or migrate it implicitly."
   [[ ! -e "$WRAPPER" ]] || fail "CLI path already exists: $WRAPPER. Refusing to overwrite it."
-  [[ ! -e "$NEVERBANDITS_WRAPPER" ]] || fail "CLI path already exists: $NEVERBANDITS_WRAPPER. Refusing to overwrite it."
+  [[ ! -e "$MISTAH_NEYMAR_WRAPPER" ]] || fail "CLI path already exists: $MISTAH_NEYMAR_WRAPPER. Refusing to overwrite it."
   [[ ! -e "$MENU_WRAPPER" && ! -L "$MENU_WRAPPER" ]] || fail "Menu command path already exists: $MENU_WRAPPER. Refusing to overwrite it."
 fi
 
@@ -519,7 +519,7 @@ deploy_xray() {
   [[ ! -e /etc/systemd/system/mistah-neymar-ssh-http.service ]] || fail "MISTAH NEYMAR SSH HTTP unit already exists; refusing to replace it."
   [[ ! -e /etc/nginx/sites-available/mistah-neymar && ! -e /etc/nginx/sites-enabled/mistah-neymar ]] || fail "MISTAH NEYMAR Nginx site already exists; refusing to replace it."
   [[ ! -e /var/www/mistah-neymar-acme ]] || fail "MISTAH NEYMAR ACME webroot already exists; refusing to reuse it."
-  id ispbd-ws >/dev/null 2>&1 && fail "System user ispbd-ws already exists; refusing to reuse it."
+  id mistah-neymar-ws >/dev/null 2>&1 && fail "System user mistah-neymar-ws already exists; refusing to reuse it."
   [[ ! -e /etc/systemd/system/mistah-neymar-xray.service &&
      ! -e /etc/systemd/system/mistah-neymar-tls-refresh.service &&
      ! -e /etc/systemd/system/mistah-neymar-tls-refresh.timer &&
@@ -533,7 +533,7 @@ deploy_xray() {
      ! -e /etc/systemd/system/mistah-neymar-ssh-collect.service &&
      ! -e /etc/systemd/system/mistah-neymar-ssh-collect.timer ]] || fail "An MISTAH NEYMAR systemd unit already exists."
   [[ ! -e /usr/local/sbin/mistah-neymar-refresh-tls ]] || fail "TLS refresh executable already exists."
-  getent group ispbd-ws >/dev/null 2>&1 && fail "Group ispbd-ws already exists; refusing to reuse it."
+  getent group mistah-neymar-ws >/dev/null 2>&1 && fail "Group mistah-neymar-ws already exists; refusing to reuse it."
   getent group xray >/dev/null 2>&1 && fail "Group 'xray' already exists; refusing to reuse it."
   id xray >/dev/null 2>&1 && fail "User 'xray' already exists; refusing to reuse it."
   [[ ! -e /usr/local/bin/xray ]] || fail "/usr/local/bin/xray already exists; review/remove it manually before the pinned full installation."
@@ -614,7 +614,7 @@ deploy_xray() {
   fi
 
   WEBSOCKIFY_USER_CREATED=1
-  useradd --system --user-group --no-create-home --shell /usr/sbin/nologin ispbd-ws
+  useradd --system --user-group --no-create-home --shell /usr/sbin/nologin mistah-neymar-ws
   install -d -o root -g root -m 0755 /var/www/mistah-neymar-acme
   ACME_WEBROOT_CREATED=1
   # Install and validate the certificate before the TLS vhost is linked/enabled.
@@ -710,13 +710,13 @@ ensure_dir "$BACKUP_DIR" 0700
 STAGE_DIR=""
 OLD_PACKAGE=""
 OLD_WRAPPER=""
-OLD_NEVERBANDITS_WRAPPER=""
+OLD_MISTAH_NEYMAR_WRAPPER=""
 OLD_MENU_WRAPPER=""
 MENU_WRAPPER_TMP=""
 MOVED_OLD=0
 NEW_PACKAGE_INSTALLED=0
 NEW_WRAPPER_INSTALLED=0
-NEW_NEVERBANDITS_WRAPPER_INSTALLED=0
+NEW_MISTAH_NEYMAR_WRAPPER_INSTALLED=0
 NEW_MENU_WRAPPER_INSTALLED=0
 NEW_INSTALL=$((1 - UPGRADE))
 XRAY_BINARY_INSTALLED=0
@@ -769,8 +769,8 @@ cleanup() {
     fi
     if (( SSH_HTTP_UNIT_INSTALLED )); then rm -f /etc/systemd/system/mistah-neymar-ssh-http.service; fi
     if (( WEBSOCKIFY_USER_CREATED )); then
-      userdel --force ispbd-ws >/dev/null 2>&1 || true
-      groupdel ispbd-ws >/dev/null 2>&1 || true
+      userdel --force mistah-neymar-ws >/dev/null 2>&1 || true
+      groupdel mistah-neymar-ws >/dev/null 2>&1 || true
     fi
     if (( ACME_WEBROOT_CREATED )); then rm -rf /var/www/mistah-neymar-acme; fi
     if (( NGINX_PACKAGES_INSTALLED )); then
@@ -824,10 +824,10 @@ cleanup() {
     if (( XRAY_GROUP_CREATED )); then groupdel xray >/dev/null 2>&1 || true; fi
     if (( XRAY_BINARY_INSTALLED )); then rm -f /usr/local/bin/xray; fi
     if (( NEW_WRAPPER_INSTALLED )); then rm -f -- "$WRAPPER"; fi
-    if (( NEW_NEVERBANDITS_WRAPPER_INSTALLED )); then rm -f -- "$NEVERBANDITS_WRAPPER"; fi
+    if (( NEW_MISTAH_NEYMAR_WRAPPER_INSTALLED )); then rm -f -- "$MISTAH_NEYMAR_WRAPPER"; fi
     if (( NEW_MENU_WRAPPER_INSTALLED )); then rm -f -- "$MENU_WRAPPER"; fi
     if [[ -n "$OLD_WRAPPER" && -e "$OLD_WRAPPER" ]]; then mv -- "$OLD_WRAPPER" "$WRAPPER"; fi
-    if [[ -n "$OLD_NEVERBANDITS_WRAPPER" && -e "$OLD_NEVERBANDITS_WRAPPER" ]]; then mv -- "$OLD_NEVERBANDITS_WRAPPER" "$NEVERBANDITS_WRAPPER"; fi
+    if [[ -n "$OLD_MISTAH_NEYMAR_WRAPPER" && -e "$OLD_MISTAH_NEYMAR_WRAPPER" ]]; then mv -- "$OLD_MISTAH_NEYMAR_WRAPPER" "$MISTAH_NEYMAR_WRAPPER"; fi
     if [[ -n "$OLD_MENU_WRAPPER" && -e "$OLD_MENU_WRAPPER" ]]; then mv -- "$OLD_MENU_WRAPPER" "$MENU_WRAPPER"; fi
     if [[ -n "$MENU_WRAPPER_TMP" && -e "$MENU_WRAPPER_TMP" ]]; then rm -f -- "$MENU_WRAPPER_TMP"; fi
     if (( MOVED_OLD )) && [[ -n "$OLD_PACKAGE" && -d "$OLD_PACKAGE" ]]; then
@@ -852,7 +852,7 @@ cleanup() {
     rm -rf -- "$OLD_PACKAGE"
   fi
   if (( rc == 0 )) && [[ -n "$OLD_WRAPPER" && -e "$OLD_WRAPPER" ]]; then rm -f -- "$OLD_WRAPPER"; fi
-  if (( rc == 0 )) && [[ -n "$OLD_NEVERBANDITS_WRAPPER" && -e "$OLD_NEVERBANDITS_WRAPPER" ]]; then rm -f -- "$OLD_NEVERBANDITS_WRAPPER"; fi
+  if (( rc == 0 )) && [[ -n "$OLD_MISTAH_NEYMAR_WRAPPER" && -e "$OLD_MISTAH_NEYMAR_WRAPPER" ]]; then rm -f -- "$OLD_MISTAH_NEYMAR_WRAPPER"; fi
   if (( rc == 0 )) && [[ -n "$OLD_MENU_WRAPPER" && -e "$OLD_MENU_WRAPPER" ]]; then rm -f -- "$OLD_MENU_WRAPPER"; fi
   exit "$rc"
 }
@@ -925,8 +925,8 @@ chmod 0755 "$WRAPPER_TMP"
 if [[ "$UPGRADE" == 1 ]]; then
   OLD_WRAPPER="$BIN_DIR/.mistah_neymar.previous.$$"
   cp -p -- "$WRAPPER" "$OLD_WRAPPER"
-  OLD_NEVERBANDITS_WRAPPER="$BIN_DIR/.mistah-neymar.previous.$$"
-  cp -p -- "$NEVERBANDITS_WRAPPER" "$OLD_NEVERBANDITS_WRAPPER"
+  OLD_MISTAH_NEYMAR_WRAPPER="$BIN_DIR/.mistah-neymar.previous.$$"
+  cp -p -- "$MISTAH_NEYMAR_WRAPPER" "$OLD_MISTAH_NEYMAR_WRAPPER"
   if [[ -e "$MENU_WRAPPER" ]]; then
     OLD_MENU_WRAPPER="$BIN_DIR/.menu.previous.$$"
     cp -p -- "$MENU_WRAPPER" "$OLD_MENU_WRAPPER"
@@ -935,17 +935,17 @@ fi
 mv -f -- "$WRAPPER_TMP" "$WRAPPER"
 NEW_WRAPPER_INSTALLED=1
 
-NEVERBANDITS_WRAPPER_TMP="$BIN_DIR/.mistah-neymar.$$"
-cat > "$NEVERBANDITS_WRAPPER_TMP" <<EOF
+MISTAH_NEYMAR_WRAPPER_TMP="$BIN_DIR/.mistah-neymar.$$"
+cat > "$MISTAH_NEYMAR_WRAPPER_TMP" <<EOF
 #!/usr/bin/env bash
 # MISTAH NEYMAR managed wrapper
 export ISPB_DB='$DB_PATH'
 export PYTHONPATH='$PREFIX/src'
 exec python3 -m mistah_neymar "\$@"
 EOF
-chmod 0755 "$NEVERBANDITS_WRAPPER_TMP"
-mv -f -- "$NEVERBANDITS_WRAPPER_TMP" "$NEVERBANDITS_WRAPPER"
-NEW_NEVERBANDITS_WRAPPER_INSTALLED=1
+chmod 0755 "$MISTAH_NEYMAR_WRAPPER_TMP"
+mv -f -- "$MISTAH_NEYMAR_WRAPPER_TMP" "$MISTAH_NEYMAR_WRAPPER"
+NEW_MISTAH_NEYMAR_WRAPPER_INSTALLED=1
 
 MENU_WRAPPER_TMP="$BIN_DIR/.menu.$$"
 cat > "$MENU_WRAPPER_TMP" <<EOF
