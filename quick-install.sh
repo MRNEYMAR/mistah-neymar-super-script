@@ -105,7 +105,7 @@ if (( UPGRADE )); then
   [[ -z "$DOMAIN$EMAIL$CERT_FILE$KEY_FILE$MODE" && "$SSH_METER" == 0 ]] || fail "Do not combine --upgrade with fresh-install domain, TLS, or meter options."
   [[ ${EUID} -eq 0 ]] || fail "Run upgrade as root: sudo bash quick-install.sh --upgrade"
   MARKER=/opt/mistah-neymar/INSTALL_INFO
-  [[ -f "$MARKER" ]] || fail "No managed ISPbandits install marker at $MARKER."
+  [[ -f "$MARKER" ]] || fail "No managed MISTAH NEYMAR install marker at $MARKER."
   grep -Fxq 'managed_by=MISTAH-NEYMAR-install.sh' "$MARKER" || fail "The existing install marker is not recognized."
   grep -Fxq 'database_path=/var/lib/mistah-neymar/database.db' "$MARKER" || fail "The existing database path is not the supported managed path."
   [[ -r /etc/os-release ]] || fail "Cannot detect this operating system."
