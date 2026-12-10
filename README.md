@@ -1,4 +1,4 @@
-# MISTAH NEYMAR — Unified VPS Manager
+# MISTAH NEYMAR SUPER SCRIPT — Alpha-6
 
 **Version:** 1.0.0-alpha.6 candidate
 **Publisher:** MISTAH NEYMAR
@@ -76,6 +76,27 @@ sudo ./install.sh --full \
 For Certbot certificates obtained using the standalone HTTP-01 method, add `--certbot-standalone` so renewal hooks briefly stop/restart only the port-80 SSH relay and deploy the renewed certificate to Xray/Nginx. Nginx remains online on 443. Use `--self-signed` only for testing. `./install.sh --check` runs syntax and unit tests without installing system files.
 
 The earlier `v1.0.0-alpha.1` full deployment has a different topology and cannot be upgraded in place. Alpha-6 migrates recognized older full installs to HTTP Custom SSH on port 80 and Trojan WebSocket on TLS 443. It retains the direct 8443 Trojan listener for existing clients, backs up the managed Nginx/Xray files and database, and prints only the new 443 connection details.
+
+
+## Replace the retired VELTRIX-era installation
+
+The Alpha-6 full installer is deliberately a fresh-host installer. It refuses to adopt an existing Nginx/Xray stack. For an intentional replacement on an existing Ubuntu 24.04 VPS, first review `replace-legacy.sh`. It creates a root-only rollback archive, then—only after the operator types `REPLACE LEGACY`—removes the old Nginx/Xray application stack so the Alpha-6 preflight can run. It does not edit OpenSSH configuration, change the SSH port, delete Linux SSH accounts, or modify provider firewall rules. The old VELTRIX application data is retained inside the backup archive, not migrated into the Alpha-6 SQLite database.
+
+Example for the current hostname:
+
+```bash
+wget -O replace-legacy.sh "https://raw.githubusercontent.com/MRNEYMAR/mistah-neymar-super-script/feature/alpha6-mistah-neymar/replace-legacy.sh"
+sudo bash replace-legacy.sh
+
+wget -O quick-install.sh "https://raw.githubusercontent.com/MRNEYMAR/mistah-neymar-super-script/feature/alpha6-mistah-neymar/quick-install.sh"
+sudo bash quick-install.sh --domain echo.vincentodhiambo.online
+```
+
+**Do not run the replacement command until the Alpha-6 branch has passed CI and you have confirmed that the domain resolves to this VPS and inbound TCP 80/443 are allowed.** The replacement step temporarily stops the old web/proxy services. Keep your current SSH session and provider console available throughout installation.
+
+## Alpha-6 protocol scope
+
+The imported Alpha-6 feature set provides HTTP Custom SSH on TCP 80, VLESS WebSocket/TLS and Trojan WebSocket/TLS on TCP 443, and a loopback-only Xray StatsService. VMess and Shadowsocks are not part of the Alpha-6 release baseline and are not advertised by this build.
 
 ## Create accounts and get connection details
 
