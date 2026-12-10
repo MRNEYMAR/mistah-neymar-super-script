@@ -1,0 +1,27 @@
+[Unit]
+Description=Experimental MISTAH NEYMAR OpenSSH per-session network meter
+Documentation=file:/opt/mistah-neymar/docs/ssh-meter-contract.md
+After=network.target
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+WorkingDirectory=/opt/mistah-neymar
+ExecStart=/usr/local/bin/mistah_neymar --db /var/lib/mistah-neymar/database.db ssh-meter
+TimeoutStartSec=20
+UMask=0077
+RuntimeDirectory=vpn-ssh-meter
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/mistah-neymar /run/vpn-ssh-meter /run/lock
+ReadOnlyPaths=/etc/ssh
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_READ_SEARCH CAP_SYS_PTRACE
