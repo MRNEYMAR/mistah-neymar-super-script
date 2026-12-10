@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodically refresh MISTAH NEYMAR TLS certificate material
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=30min
+Persistent=true
+Unit=mistah_neymar-tls-refresh.service
+
+[Install]
+WantedBy=timers.target
