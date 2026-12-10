@@ -186,6 +186,7 @@ class InstallerActivationTests(unittest.TestCase):
                 result = subprocess.run(command, capture_output=True, text=True, env=env, timeout=20)
                 self.assertNotEqual(0, result.returncode, result.stdout)
                 self.assertTrue((tls_root / "current").resolve().samefile(previous))
+                self.assertTrue(systemctl_log.exists(), f"refresh-tls did not reach systemctl; rc={result.returncode}; stdout={result.stdout}; stderr={result.stderr}")
                 calls = systemctl_log.read_text(encoding="utf-8")
                 self.assertGreaterEqual(calls.count("restart mistah-neymar-xray.service"), 2)
                 self.assertIn("reload nginx.service", calls)
