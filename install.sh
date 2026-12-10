@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # © 2026 MISTAH NEYMAR. All rights reserved. Proprietary software.
-# Installs the MISTAH NEYMAR v1 alpha foundation or full Xray services.
+# Installs the MISTAH NEYMAR Alpha-6 foundation or full Xray services.
 set -Eeuo pipefail
 IFS=$'\n\t'
 umask 022
@@ -26,7 +26,7 @@ IPV6_AVAILABLE=0
 
 usage() {
   cat <<'EOF'
-MISTAH NEYMAR alpha installer (publisher: MISTAH NEYMAR)
+MISTAH NEYMAR Alpha-6 installer (publisher: MISTAH NEYMAR)
 
 Usage:
   sudo ./install.sh --full --domain vpn.example.com (--cert-file CERT --key-file KEY | --self-signed) [--certbot-standalone] [--experimental-ssh-meter]
