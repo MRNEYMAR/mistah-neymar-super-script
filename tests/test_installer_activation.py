@@ -31,7 +31,7 @@ class InstallerActivationTests(unittest.TestCase):
         self.assertIn('&& ! -e "$MENU_WRAPPER"', source)
         self.assertIn('echo "Admin menu:  sudo menu"', source)
         quick = (ROOT / "quick-install.sh").read_text(encoding="utf-8")
-        self.assertIn("mistah_neymar2dev/tar.gz/refs/heads/release-candidate/alpha-6", quick)
+        self.assertIn("MRNEYMAR/mistah-neymar-super-script/tar.gz/refs/heads/feature/alpha6-mistah-neymar", quick)
         self.assertIn('[[ -t 0 && -x /usr/local/bin/menu ]]', quick)
         project = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
         self.assertIn('menu = "mistah_neymar.cli:menu_main"', project)
@@ -57,7 +57,7 @@ class InstallerActivationTests(unittest.TestCase):
         health = source[source.index("verify_full_runtime_health() {"):source.index("verify_managed_full_rerun() {")]
         self.assertIn('required_service_active nginx.service "Nginx"', health)
         self.assertIn('required_service_active mistah-neymar-ssh-http.service "HTTP Custom SSH relay"', health)
-        self.assertIn('required_service_active mistah_neymar-xray.service "Xray core"', health)
+        self.assertIn('required_service_active mistah-neymar-xray.service "Xray core"', health)
         self.assertIn('wait_for_tcp_listener "Nginx TLS frontend" 127.0.0.1 443', health)
         self.assertIn('wait_for_tcp_listener "HTTP Custom SSH relay" 127.0.0.1 80', health)
         self.assertIn('wait_for_tcp_listener "VLESS Xray inbound (listener only)" 127.0.0.1 10001', health)
