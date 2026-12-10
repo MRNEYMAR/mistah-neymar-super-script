@@ -1,0 +1,11 @@
+[Unit]
+Description=Collect MISTAH NEYMAR Xray traffic each minute
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+Persistent=true
+Unit=mistah_neymar-collect.service
+
+[Install]
+WantedBy=timers.target
