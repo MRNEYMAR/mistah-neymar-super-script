@@ -152,7 +152,7 @@ class InstallerActivationTests(unittest.TestCase):
                 'printf "%s\\n" "$*" >> "$SYSTEMCTL_LOG"; chmod 0644 "$SYSTEMCTL_LOG"\n'
                 'case "$1" in\n'
                 '  is-active) exit 0 ;;\n'
-                '  restart) if [[ "$2" == "mistah_neymar-xray.service" && ! -e "$FAIL_MARKER" ]]; then touch "$FAIL_MARKER"; exit 1; fi; exit 0 ;;\n'
+                '  restart) if [[ "$2" == "mistah-neymar-xray.service" && ! -e "$FAIL_MARKER" ]]; then touch "$FAIL_MARKER"; exit 1; fi; exit 0 ;;\n'
                 '  reload) exit 0 ;;\n'
                 '  *) exit 0 ;;\n'
                 'esac\n', encoding="utf-8",
@@ -186,7 +186,7 @@ class InstallerActivationTests(unittest.TestCase):
                 self.assertNotEqual(0, result.returncode, result.stdout)
                 self.assertTrue((tls_root / "current").resolve().samefile(previous))
                 calls = systemctl_log.read_text(encoding="utf-8")
-                self.assertGreaterEqual(calls.count("restart mistah_neymar-xray.service"), 2)
+                self.assertGreaterEqual(calls.count("restart mistah-neymar-xray.service"), 2)
                 self.assertIn("reload nginx.service", calls)
                 self.assertIn("-t", nginx_log.read_text(encoding="utf-8"))
                 self.assertIn("restoring the previous certificate", result.stderr)
