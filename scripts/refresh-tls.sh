@@ -5,7 +5,7 @@ umask 077
 
 ENV_FILE=${ISPBD_TLS_ENV:-/etc/mistah-neymar/tls-source.env}
 TLS_ROOT=${ISPBD_TLS_ROOT:-/etc/mistah-neymar/tls}
-SERVICE=${ISPBD_XRAY_SERVICE:-mistah_neymar-xray.service}
+SERVICE=${ISPBD_XRAY_SERVICE:-mistah-neymar-xray.service}
 TLS_GROUP=${ISPBD_TLS_GROUP:-xray}
 NGINX_SERVICE=${ISPBD_NGINX_SERVICE:-nginx.service}
 
