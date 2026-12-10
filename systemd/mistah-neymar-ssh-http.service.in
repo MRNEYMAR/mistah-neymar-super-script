@@ -5,8 +5,8 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=ispbd-ws
-Group=ispbd-ws
+User=mistah-neymar-ws
+Group=mistah-neymar-ws
 ExecStart=/usr/bin/python3 /opt/mistah-neymar/src/mistah_neymar/ssh_http_proxy.py --host 0.0.0.0 --port 80 --target-host 127.0.0.1 --target-port @SSH_PORT@
 Restart=on-failure
 RestartSec=2s
