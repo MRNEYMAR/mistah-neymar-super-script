@@ -297,7 +297,7 @@ def ensure_nft_table() -> None:
 
 
 def _rule_comment(flow_id: str, direction: str) -> str:
-    return f"ispbd-v1-{flow_id}-{direction}"
+    return f"mistah-neymar-v1-{flow_id}-{direction}"
 
 
 def _rules_from_json(doc: dict[str, Any]) -> dict[str, dict[str, Any]]:
