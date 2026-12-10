@@ -1,6 +1,6 @@
 [Unit]
 Description=Collect MISTAH NEYMAR Xray per-user traffic counters
-After=mistah_neymar-xray.service
+After=mistah-neymar-xray.service
 
 [Service]
 Type=oneshot
