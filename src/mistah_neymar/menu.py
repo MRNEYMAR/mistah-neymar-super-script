@@ -645,7 +645,7 @@ def _information_action(db_path: Path, item: str) -> tuple[str, str]:
         print(f"MISTAH NEYMAR installed version: {__version__}")
         return "SUCCESS", "Version information displayed."
     if item == "server":
-        menu_ui.panel("NEVERBANDITS / SERVER INFORMATION", _dashboard_snapshot(db_path)["overview"])
+        menu_ui.panel("MISTAH NEYMAR / SERVER INFORMATION", _dashboard_snapshot(db_path)["overview"])
         return "SUCCESS", "Server information displayed."
     return "FAILED", "Unknown information action."
 
