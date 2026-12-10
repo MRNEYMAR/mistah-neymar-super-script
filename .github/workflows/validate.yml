@@ -56,7 +56,7 @@ jobs:
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y python3
       - name: Run distro-specific installer source checks
-        run: ./install.sh --check
+        run: bash install.sh --check
 
   ssh-http-integration:
     name: HTTP Custom SSH relay integration
