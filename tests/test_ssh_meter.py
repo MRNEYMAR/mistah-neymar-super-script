@@ -94,9 +94,9 @@ class NftAndSnapshotTests(unittest.TestCase):
         payload = {"nftables": [{"rule": {
             "table": ssh_meter.TABLE, "chain": "input", "handle": 19,
             "expr": [{"counter": {"packets": 3, "bytes": 700}},
-                     {"comment": "ispbd-v1-abc-in"}],
+                     {"comment": "mistah-neymar-v1-abc-in"}],
         }}]}
-        self.assertEqual(ssh_meter._rules_from_json(payload)["ispbd-v1-abc-in"], {
+        self.assertEqual(ssh_meter._rules_from_json(payload)["mistah-neymar-v1-abc-in"], {
             "chain": "input", "handle": 19, "packets": 3, "bytes": 700,
         })
 
